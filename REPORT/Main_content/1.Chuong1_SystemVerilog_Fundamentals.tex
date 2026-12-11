@@ -1,0 +1,2971 @@
+\chapter{SystemVerilog Fundamentals}
+
+SystemVerilog (chuẩn IEEE 1800) được phát triển mở rộng trực tiếp trên nền tảng ngôn ngữ Verilog-2001 nhằm giải quyết bài toán khoảng cách năng suất giữa thiết kế và kiểm chứng vi mạch hiện đại. Bên cạnh các cú pháp phục vụ thiết kế RTL, SystemVerilog cung cấp một hệ sinh thái toàn diện chuyên biệt cho \textbf{Design Verification (DV)} -- giúp nâng cao vượt trội năng suất viết code (\textit{productivity}), tính dễ đọc (\textit{readability}) và khả năng tái sử dụng (\textit{reusability}) của môi trường kiểm chứng qua nhiều dự án. Trong phạm vi chương này, nội dung tập trung nghiên cứu chuyên sâu các nền tảng cốt lõi của \textbf{SystemVerilog for Verification}.
+
+% =========================================================================
+\section{Overview}
+
+Để hiểu rõ lý do cần đến các cấu trúc nâng cao của SystemVerilog (như \textit{Data Types}, \textit{Arrays}, \textit{OOP Classes}, \textit{Virtual Interfaces}, \textit{Constrained-Random} và \textit{Functional Coverage}), trước hết cần đặt lên bàn cân sự khác biệt về mặt kiến trúc giữa một \textbf{Traditional Testbench} viết bằng Verilog thuần túy và một \textbf{Advanced Testbench} xây dựng bằng SystemVerilog.
+
+% -------------------------------------------------------------------------
+\subsection{Traditional Testbench}
+
+Trong phương pháp kiểm chứng truyền thống bằng Verilog, môi trường testbench giao tiếp trực tiếp và duy nhất với khối thiết kế (\textbf{DUT -- Design Under Test}) thông qua các chân tín hiệu vật lý bên ngoài (\textit{external pins}), như minh họa tại Hình~\ref{fig:sv_traditional_tb}.
+
+\begin{figure}[H]
+\centering
+\definecolor{pinborder}{RGB}{138,176,70}
+\definecolor{sigblue}{RGB}{58,115,185}
+\begin{tikzpicture}[
+    font=\sffamily,
+    pinbox/.style={draw=pinborder, very thick, fill=white, minimum width=2.6cm, minimum height=1.65cm, align=center, font=\sffamily\large},
+    dutbox/.style={draw=black!75, thick, top color=gray!12, bottom color=gray!42, minimum width=3.5cm, minimum height=3.3cm, align=center, font=\sffamily\large},
+    sigarr/.style={-{Stealth[length=2.4mm]}, very thick, draw=sigblue}
+]
+    % Outer testbench boundary
+    \draw[very thick, black] (-6.2, -2.1) rectangle (6.2, 2.1);
+    \node[font=\sffamily\footnotesize\bfseries, anchor=north west, text=black!70] at (-6.05, 2.0) {Testbench};
+
+    % Blocks
+    \node[pinbox] (stim) at (-4.1, 0) {Stimulus};
+    \node[dutbox] (dut)  at ( 0.0, 0) {DUT};
+    \node[pinbox] (mon)  at ( 4.1, 0) {Monitor};
+
+    % Pin-level connections
+    \draw[sigarr] (stim.east) -- (dut.west);
+    \draw[sigarr] (dut.east)  -- (mon.west);
+\end{tikzpicture}
+\caption{Kiến trúc \textit{Traditional Testbench} thao tác trực tiếp ở mức chân tín hiệu (\textit{Pin level}).}
+\label{fig:sv_traditional_tb}
+\end{figure}
+
+Cấu trúc của một \textbf{Traditional Testbench} bao gồm ba phần cơ bản:
+\begin{itemize}[leftmargin=1.5cm]
+    \item \textbf{Stimulus:} Trực tiếp gán giá trị mức bit (\texttt{0}, \texttt{1}) theo từng chu kỳ clock lên các chân ngõ vào của \textbf{DUT} thông qua các khối thủ tục \texttt{initial}/\texttt{always}.
+    \item \textbf{DUT (Design Under Test):} Khối thiết kế phần cứng RTL cần kiểm chứng.
+    \item \textbf{Monitor:} Quan sát trực tiếp các chân tín hiệu ngõ ra của \textbf{DUT}, xuất log bằng \texttt{\$display} hoặc dựa vào kỹ sư kiểm tra thủ công trên cửa sổ dạng sóng (\textit{waveform}).
+\end{itemize}
+
+\noindent\textbf{Đánh giá đặc điểm và hạn chế:}
+\begin{itemize}[leftmargin=1.5cm]
+    \item \textbf{Chỉ phù hợp với thiết kế đơn giản (\textit{Simple design}):} Khi mạch chỉ có vài thanh ghi hoặc máy trạng thái nhỏ, việc viết kịch bản điều khiển từng chân tín hiệu diễn ra khá nhanh.
+    \item \textbf{Thao tác thuần túy ở mức chân tín hiệu (\textit{External pins only}):} Mọi kịch bản kích thích đầu vào lẫn phép đo kết quả đầu ra đều gắn chặt với chi tiết giao thức mức vật lý (\textit{cycle-by-cycle pin toggling}).
+    \item \textbf{Khả năng tái sử dụng cực kỳ thấp (\textit{Highly non-reusable}):} Do dữ liệu kiểm tra (\textit{what to send}) và cách thức lái xung tín hiệu (\textit{how to drive pins}) bị trộn lẫn vào nhau, chỉ cần giao diện cổng của \textbf{DUT} thay đổi nhỏ hoặc chuyển sang dự án khác là gần như phải viết lại toàn bộ testbench từ đầu. Ngoài ra, mô hình này thiếu hẳn cơ chế tự động đối chiếu kết quả (\textit{self-checking}) và không đo lường được mức độ bao phủ các tính năng đã kiểm tra.
+\end{itemize}
+
+% -------------------------------------------------------------------------
+\subsection{Advanced Testbench (SystemVerilog)}
+
+Để giải quyết triệt để bài toán mở rộng quy mô và tái sử dụng, \textbf{Advanced Testbench} trong SystemVerilog tách biệt rõ ràng kiến trúc môi trường kiểm chứng thành hai tầng trừu tượng (\textbf{Transaction level} và \textbf{Pin level}), như thể hiện chi tiết trên Hình~\ref{fig:sv_advanced_tb}.
+
+\begin{figure}[H]
+\centering
+\definecolor{txred}{RGB}{192,60,52}
+\definecolor{pinborder}{RGB}{138,176,70}
+\definecolor{sigblue}{RGB}{58,115,185}
+\begin{tikzpicture}[
+    font=\sffamily,
+    txbox/.style={draw=txred, very thick, fill=white, minimum width=2.9cm, minimum height=1.35cm, align=center, font=\sffamily\normalsize},
+    pinbox/.style={draw=pinborder, very thick, fill=white, minimum width=2.15cm, minimum height=1.35cm, align=center, font=\sffamily\normalsize},
+    dutbox/.style={draw=black!75, thick, top color=gray!12, bottom color=gray!42, minimum width=2.9cm, minimum height=1.85cm, align=center, font=\sffamily\large},
+    txarr/.style={-{Stealth[length=2.2mm]}, very thick, draw=txred},
+    sigarr/.style={-{Stealth[length=2.2mm]}, very thick, draw=sigblue},
+    sigbiarr/.style={{Stealth[length=2.2mm]}-{Stealth[length=2.2mm]}, very thick, draw=sigblue}
+]
+    % Outer testbench boundary
+    \draw[very thick, black] (-6.5, -3.1) rectangle (6.3, 3.1);
+
+    % Transaction-level components (Red border)
+    \node[txbox] (cov)  at (-4.45,  2.0) {Coverage};
+    \node[txbox] (scb)  at ( 0.45,  2.0) {Scoreboard};
+    \node[txbox] (stim) at (-4.45, -0.15) {Stimulus gen};
+
+    % Pin-level components (Green border) & DUT
+    \node[pinbox] (imon) at (-1.2,  0.25) {Monitor};
+    \node[pinbox] (omon) at ( 2.2,  0.25) {Monitor};
+
+    \node[pinbox, minimum width=1.95cm] (drv)  at (-2.35, -2.0) {Driver};
+    \node[dutbox]                       (dut)  at ( 0.45, -1.9) {DUT};
+    \node[pinbox, minimum width=2.35cm] (resp) at ( 4.55, -2.0) {Responder};
+
+    % Connections: Transaction level (Red)
+    \draw[txarr] (stim.south) |- (drv.west);
+    \draw[txarr] (imon.north) |- (cov.east);
+    \draw[txarr] (imon.north) |- (scb.west);
+    \draw[txarr] (omon.north) |- (scb.east);
+
+    % Connections: Pin level (Blue)
+    \draw[sigarr]   (drv.east) -- (drv.east -| dut.west);
+    \draw[sigarr]   (-1.2, -2.0) -- (imon.south);
+    \draw[sigbiarr] (dut.east |- resp.west) -- (resp.west);
+    \draw[sigarr]   ( 2.2, -2.0) -- (omon.south);
+
+    % Right-side Legend (matching slide)
+    \node[draw=txred, very thick, fill=white, minimum width=2.55cm, minimum height=0.72cm, align=center, font=\sffamily\footnotesize, anchor=west] at (6.65, 2.55) {Transaction level};
+    \node[draw=pinborder, very thick, fill=white, minimum width=2.0cm, minimum height=0.68cm, align=center, font=\sffamily\footnotesize, anchor=west] at (6.65, 1.55) {Pin level};
+\end{tikzpicture}
+\caption{Kiến trúc \textit{Advanced Testbench} trong SystemVerilog phân tách tầng \textit{Transaction level} và \textit{Pin level}.}
+\label{fig:sv_advanced_tb}
+\end{figure}
+
+Nguyên lý vận hành và vai trò của từng phân tầng trong \textbf{Advanced Testbench} được tổ chức như sau:
+
+\begin{enumerate}[leftmargin=1.5cm]
+    \item \textbf{Transaction level (Các khối viền đỏ -- Mức giao dịch bậc cao):}
+    Ở tầng này, các thành phần hoàn toàn không làm việc với từng dây tín hiệu rời rạc mà trao đổi thông tin thông qua các gói đối tượng dữ liệu trừu tượng gọi là \textbf{Transactions} (chẳng hạn một cấu trúc hoặc đối tượng \texttt{class} chứa địa chỉ, dữ liệu, loại lệnh \textit{Read/Write}):
+    \begin{itemize}
+        \item \textbf{Stimulus gen (\textit{Stimulus Generator}):} Chịu trách nhiệm tạo ra các luồng \textit{transaction} hợp lệ hoặc chứa lỗi có chủ đích (thường sử dụng cơ chế \textit{Constrained-Random} của SystemVerilog) rồi đẩy xuống cho \textbf{Driver}.
+        \item \textbf{Scoreboard:} Đóng vai trò bộ chấm điểm tự động (\textit{self-checking}). Khối này nhận các \textit{transaction} đầu vào (từ \textbf{Monitor} phía ngõ vào) để dự đoán kết quả chuẩn thông qua \textit{Reference Model}, sau đó so sánh đối chiếu trực tiếp với các \textit{transaction} thực tế thu được từ \textbf{Monitor} phía ngõ ra của \textbf{DUT} để kết luận \textit{Pass/Fail}.
+        \item \textbf{Coverage (\textit{Functional Coverage}):} Nhận các \textit{transaction} đã thực sự đi vào hệ thống từ \textbf{Monitor}, thống kê định lượng xem các kịch bản, miền giá trị dữ liệu và các tổ hợp tính năng yêu cầu trong đặc tả đã được kiểm chứng đầy đủ hay chưa.
+    \end{itemize}
+
+    \item \textbf{Pin level (Các khối viền xanh -- Mức tín hiệu chân chip):}
+    Đóng vai trò cầu nối chuyển đổi hai chiều giữa thế giới đối tượng \textit{Transaction level} và các chân tín hiệu vật lý của \textbf{DUT}:
+    \begin{itemize}
+        \item \textbf{Driver:} Nhận đối tượng \textit{transaction} từ \textbf{Stimulus gen}, giải mã và điều khiển các chân tín hiệu đầu vào của \textbf{DUT} theo đúng quy tắc thời gian (\textit{timing diagram}) của giao thức phần cứng.
+        \item \textbf{Responder:} Đóng vai trò thực thể phản hồi phía đầu ra hoặc phía tớ (\textit{slave/peripheral model}), giao tiếp hai chiều với ngõ ra của \textbf{DUT} (ví dụ cấp tín hiệu bắt tay \texttt{ready}/\texttt{ack} hoặc trả dữ liệu đọc khi \textbf{DUT} khởi tạo giao dịch).
+        \item \textbf{Monitor (Input \& Output Monitors):} Hoạt động hoàn toàn thụ động (\textit{passive} -- chỉ quan sát, tuyệt đối không lái tín hiệu làm ảnh hưởng \textbf{DUT}). Hai khối \textbf{Monitor} liên tục lấy mẫu các chân tín hiệu ở giao diện vào và giao diện ra của \textbf{DUT}, gom nhóm lại thành các đối tượng \textit{transaction} hoàn chỉnh rồi chuyển lên cho \textbf{Scoreboard} và \textbf{Coverage}.
+    \end{itemize}
+\end{enumerate}
+
+Bảng~\ref{tab:tb_overview_cmp} tổng hợp những cải tiến cốt lõi khi chuyển đổi từ \textbf{Traditional Testbench} sang \textbf{Advanced Testbench} bằng SystemVerilog:
+
+\begin{table}[H]
+\centering
+\small
+\caption{So sánh kiến trúc \textit{Traditional Testbench} và \textit{Advanced Testbench (SV)}.}
+\label{tab:tb_overview_cmp}
+\setlength{\tabcolsep}{6pt}
+\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{|p{3.6cm}|p{6.4cm}|p{6.6cm}|}
+\hline
+\textbf{Tiêu chí} & \textbf{Traditional Testbench (Verilog)} & \textbf{Advanced Testbench (SystemVerilog)} \\ \hline
+\textbf{Mức độ trừu tượng} & Chỉ làm việc trực tiếp ở \textbf{Pin level}. & Phân tách rõ \textbf{Transaction level} và \textbf{Pin level}. \\ \hline
+\textbf{Tạo kịch bản (\textit{Stimulus})} & Viết thủ công từng kịch bản cố định (\textit{Directed test}). & Tự động hóa cao với đối tượng giao dịch \& \textit{Constrained-Random}. \\ \hline
+\textbf{Kiểm tra kết quả} & Quan sát sóng (\textit{waveform}) hoặc đọc log thủ công. & Tự động kiểm tra đầu-cuối thông qua \textbf{Scoreboard}. \\ \hline
+\textbf{Đo lường độ hoàn thiện} & Không đo được độ phủ tính năng chức năng. & Định lượng chính xác bằng khối \textbf{Functional Coverage}. \\ \hline
+\textbf{Khả năng tái sử dụng (\textit{Reusability})} & Rất thấp; thay đổi chân tín hiệu phải sửa toàn bộ bài test. & Rất cao; khi đổi giao diện vật lý chỉ cần cập nhật tầng \textbf{Pin level} (\textit{Driver/Monitor}), giữ nguyên tầng \textbf{Transaction level}. \\ \hline
+\end{tabular}
+\end{table}
+
+% =========================================================================
+\section{Data Types}
+
+SystemVerilog cung cấp hệ thống kiểu dữ liệu đa dạng phục vụ trực tiếp cho kiểm chứng: nhóm \textbf{4-state} giao tiếp với tín hiệu phần cứng, nhóm \textbf{2-state} tối ưu tốc độ và bộ nhớ cho Testbench, cùng các kiểu bậc cao như \texttt{string}, \texttt{typedef}, \texttt{enum} và cơ chế ép kiểu (\textit{Casting}).
+
+% -------------------------------------------------------------------------
+\subsection{Built-in Data Types (4-State \& 2-State)}
+
+Các kiểu dữ liệu số nguyên trong SystemVerilog được chia thành hai nhóm theo số trạng thái logic của mỗi bit (Bảng~\ref{tab:sv_datatypes}):
+\begin{itemize}[leftmargin=1.5cm]
+    \item \textbf{4-state (\texttt{0, 1, X, Z}):} Khởi tạo mặc định là \texttt{X}; dùng cho các tín hiệu kết nối trực tiếp với \textbf{DUT} (\texttt{logic} cho tín hiệu một nguồn lái, \texttt{wire} cho tín hiệu đa nguồn lái như bus \texttt{inout}).
+    \item \textbf{2-state (\texttt{0, 1}):} Khởi tạo mặc định là \texttt{0}; tiết kiệm bộ nhớ và tăng tốc mô phỏng, dùng cho biến đếm, cấu hình và trường dữ liệu gói tin ở tầng \textit{Transaction level}. Lưu ý không dùng biến 2-state đọc trực tiếp chân \textbf{DUT} vì các bit \texttt{X/Z} sẽ tự động bị chuyển thành \texttt{0}.
+\end{itemize}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Các kiểu dữ liệu cơ bản (\textit{Built-in Data Types}) trong SystemVerilog.}
+\label{tab:sv_datatypes}
+\setlength{\tabcolsep}{4.5pt}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{|p{2.9cm}|c|c|p{8.0cm}|}
+\hline
+\textbf{Data Type} & \textbf{State} & \textbf{Signedness} & \textbf{Mô tả \& Cách dùng trong SystemVerilog} \\ \hline
+\texttt{logic} & 4-state & \texttt{unsigned} & Kiểu tín hiệu chuẩn (\texttt{0, 1, X, Z}) dùng cho cả phép gán liên tục lẫn khối thủ tục khi chỉ có \textbf{một nguồn lái} (\textit{single driver}). \\ \hline
+\texttt{wire} & 4-state & \texttt{unsigned} & Dây dẫn vật lý dùng cho tín hiệu đa nguồn lái (\textit{multi-driver}, bus hai chiều \texttt{inout}). \\ \hline
+\texttt{reg} / \texttt{integer} & 4-state & \texttt{unsigned} / \texttt{signed} & Biến lưu trữ 1-bit/vector (\texttt{reg}) và số nguyên 32-bit có dấu (\texttt{integer}). \\ \hline
+\texttt{bit} & 2-state & \texttt{unsigned} & Bit đơn hoặc vector không dấu (\texttt{0, 1}), phổ biến cho các trường dữ liệu giao dịch. \\ \hline
+\texttt{byte} & 2-state & \texttt{signed} & Số nguyên 8-bit ($-128..127$ hoặc ký tự ASCII); dùng \texttt{byte unsigned} cho dải $0..255$. \\ \hline
+\texttt{shortint} & 2-state & \texttt{signed} & Số nguyên 16-bit có dấu. \\ \hline
+\texttt{int} & 2-state & \texttt{signed} & Số nguyên 32-bit có dấu; dùng phổ biến cho vòng lặp, chỉ số mảng và tham số hàm. \\ \hline
+\texttt{longint} & 2-state & \texttt{signed} & Số nguyên 64-bit có dấu dùng cho bộ đếm lớn hoặc địa chỉ 64-bit. \\ \hline
+\texttt{time} / \texttt{realtime} & 4-state / Real & \texttt{unsigned} / \texttt{signed} & Lưu mốc thời gian mô phỏng 64-bit theo \texttt{timeunit} (\texttt{time}) hoặc chính xác tới phần thập phân theo \texttt{timeprecision} (\texttt{realtime}). \\ \hline
+\texttt{real} / \texttt{shortreal} & Real & \texttt{signed} & Số thực dấu phẩy động 64-bit (\texttt{real}) và 32-bit (\texttt{shortreal}). \\ \hline
+\end{tabular}
+\end{table}
+
+\noindent\textbf{Initialization of Variables:} Các biến trong SystemVerilog có thể được khởi tạo giá trị ngay tại dòng khai báo thông qua hằng số, biểu thức hoặc hàm hệ thống:
+\begin{lstlisting}[caption={Khởi tạo biến trực tiếp tại dòng khai báo trong SystemVerilog.}]
+int       a = 0;
+int       b = a + 5;
+bit [7:0] c = $urandom_range(0, 7);
+\end{lstlisting}
+
+% -------------------------------------------------------------------------
+\subsection{SystemVerilog \texttt{string}}
+
+Kiểu \textbf{\texttt{string}} là mảng ký tự có kích thước thay đổi động lúc chạy, đánh chỉ số từ \texttt{0} đến \texttt{N-1} (\texttt{N} là chiều dài chuỗi) và mặc định khởi tạo là chuỗi rỗng \texttt{""} (Hình~\ref{fig:sv_string_idx}).
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    font=\ttfamily\small,
+    cell/.style={draw=bkblue, thick, fill=orange!10, minimum width=0.9cm, minimum height=0.7cm, align=center, font=\ttfamily\normalsize\bfseries}
+]
+    \node[anchor=east, font=\ttfamily\small] at (-0.6, 0.0) {string c = "etc";};
+    \draw[-{Stealth[length=2mm]}, thick, bkblue] (-0.45, 0.0) -- (0.35, 0.0);
+    \node[cell] at (0.90, 0.0) {e};
+    \node[cell] at (1.80, 0.0) {t};
+    \node[cell] at (2.70, 0.0) {c};
+    \node[font=\ttfamily\footnotesize, text=black!75] at (0.90, -0.58) {0};
+    \node[font=\ttfamily\footnotesize, text=black!75] at (1.80, -0.58) {1};
+    \node[font=\ttfamily\footnotesize, text=black!75] at (2.70, -0.58) {2};
+\end{tikzpicture}
+\caption{Cấu trúc đánh chỉ số từ \texttt{0} đến \texttt{N-1} của kiểu \texttt{string}.}
+\label{fig:sv_string_idx}
+\end{figure}
+
+\begin{itemize}[leftmargin=1.5cm]
+    \item \textbf{Toán tử hỗ trợ:} So sánh thứ tự từ điển (\texttt{==, !=, <, <=, >, >=}), ghép chuỗi \texttt{\{s1, s2\}} và nhân bản chuỗi \texttt{\{n\{s\}\}}.
+    \item \textbf{Built-in methods thông dụng:} \texttt{len()} (độ dài chuỗi), \texttt{putc(i, c)} / \texttt{getc(i)} (ghi/đọc ký tự tại vị trí \texttt{i}), \texttt{substr(i, j)} (trích chuỗi con từ \texttt{i} đến \texttt{j}), \texttt{compare(s)} / \texttt{icompare(s)} (so sánh chuỗi), \texttt{toupper()} / \texttt{tolower()}, và chuyển đổi chuỗi -- số (\texttt{atoi()}, \texttt{atohex()}, \texttt{itoa()}).
+\end{itemize}
+
+\begin{lstlisting}[caption={Sử dụng toán tử và built-in methods của kiểu string.}]
+string b = "Hello world", c = "etc";
+initial begin
+    c.putc(0, "E"); // c becomes "Etc"
+    $display("Len=%0d, Sub=%s, Concat=%s", b.len(), b.substr(0, 4), {b, " - ", c});
+end
+\end{lstlisting}
+
+% -------------------------------------------------------------------------
+\subsection{User-Defined Types (\texttt{typedef}) \& Enumeration (\texttt{enum})}
+
+Từ khóa \textbf{\texttt{typedef}} đặt tên mới cho một kiểu dữ liệu (phải khai báo trước khi dùng): \texttt{typedef bit [31:0] addr\_t;}. Khi kết hợp với \textbf{\texttt{enum}}, ta định nghĩa tập hợp các hằng số có tên tường minh phục vụ biểu diễn trạng thái FSM hoặc loại lệnh giao thức:
+\begin{itemize}[leftmargin=1.5cm]
+    \item Cú pháp: \texttt{enum [base\_type] \{NAME1 [= val1], NAME2 [= val2]\} var\_name;}.
+    \item Mặc định \texttt{base\_type} là \texttt{int}, phần tử đầu tiên bằng \texttt{0} và các phần tử sau tự động tăng thêm \texttt{1} (ví dụ \texttt{enum \{IDLE=5, INIT, DECODE\} fsm;} gán \texttt{INIT=6, DECODE=7}). Có thể chỉ định kích thước bit cụ thể như \texttt{enum bit [1:0] \{IDLE=2'b00, START=2'b01, PROC=2'b10, DONE=2'b11\} state;}.
+\end{itemize}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Các phương thức tích hợp (\textit{Enumeration Methods}) của kiểu \texttt{enum}.}
+\label{tab:sv_enum_methods}
+\setlength{\tabcolsep}{6pt}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{|p{6.0cm}|p{10.6cm}|}
+\hline
+\textbf{Method} & \textbf{Mô tả chức năng} \\ \hline
+\texttt{first()} / \texttt{last()} & Trả về giá trị phần tử đầu tiên / cuối cùng trong tập \texttt{enum}. \\ \hline
+\texttt{next(int unsigned N = 1)} & Trả về phần tử kế tiếp cách \texttt{N} vị trí (mặc định \texttt{N=1}, tự quay vòng khi chạm cuối). \\ \hline
+\texttt{prev(int unsigned N = 1)} & Trả về phần tử liền trước cách \texttt{N} vị trí (mặc định \texttt{N=1}). \\ \hline
+\texttt{num()} / \texttt{name()} & \texttt{num()} trả về tổng số phần tử; \texttt{name()} trả về \texttt{string} tên phần tử hiện tại. \\ \hline
+\end{tabular}
+\end{table}
+
+\begin{lstlisting}[caption={Duyệt kiểu liệt kê với typedef enum và các phương thức tích hợp.}]
+module enum_demo;
+    typedef enum {red, green, blue, yellow} Colors;
+    Colors c = c.first();
+    initial begin
+        forever begin
+            $display("%s: %0d", c.name(), c); // Output: red: 0, green: 1, ...
+            if (c == c.last()) break;
+            c = c.next();
+        end
+    end
+endmodule
+\end{lstlisting}
+
+% -------------------------------------------------------------------------
+\subsection{Static Cast and Dynamic Cast}
+
+SystemVerilog không cho phép gán trực tiếp giá trị số nguyên thô vào biến \texttt{enum} mà yêu cầu sử dụng một trong hai cơ chế ép kiểu (\textit{Cast}):
+\begin{enumerate}[leftmargin=1.5cm]
+    \item \textbf{Static Cast -- \texttt{type'(expr)}:} Chuyển đổi kiểu tại thời điểm biên dịch, \textbf{không kiểm tra miền giá trị lúc chạy} (ví dụ: \texttt{int a = int'(2.0 * 3.0);}).
+    \item \textbf{Dynamic Cast -- \texttt{\$cast(dest, src)}:} Kiểm tra giá trị thực tế của \texttt{src} ngay lúc mô phỏng chạy (\textit{run-time}) trước khi gán sang \texttt{dest}, hỗ trợ hai cách gọi:
+    \begin{itemize}[leftmargin=0.8cm]
+        \item \textit{Gọi độc lập như \texttt{task} (\texttt{\$cast(col, 2);}):} Nếu giá trị không hợp lệ, bộ mô phỏng tự động báo lỗi hệ thống (\textit{Run-time Error}).
+        \item \textit{Đặt trong biểu thức nhận kết quả như \texttt{function} (\texttt{if (\$cast(col, x))}):} Trả về \texttt{1} nếu ép thành công hoặc \texttt{0} nếu thất bại (bộ mô phỏng không tự văng lỗi để code Testbench chủ động xử lý).
+    \end{itemize}
+\end{enumerate}
+
+\begin{lstlisting}[caption={Sử dụng Static Cast (') và Dynamic Cast (\$cast).}]
+typedef enum {red, green, blue, yellow} Colors;
+Colors col;
+int    a = int'(2.0 * 3.0); // Static cast -> a = 6
+
+initial begin
+    // col = 2;             // Compilation error!
+    $cast(col, 2);          // Valid dynamic cast (task) -> col = blue
+    if (!$cast(col, 5))     // Out-of-range check (function) -> returns 0 safely
+        $display("Error in cast: 5 is invalid for Colors");
+end
+\end{lstlisting}
+
+
+% =========================================================================
+\section{Arrays and Structures}
+
+SystemVerilog cung cấp các cấu trúc mảng cấp phát động (\textit{Dynamic Array}, \textit{Associative Array}, \textit{Queue}), cấu trúc gom nhóm dữ liệu (\textit{Packed/Unpacked Structure}), mảng đa chiều cùng bộ phương thức thao tác mảng tích hợp sẵn phục vụ xây dựng gói tin giao dịch và \textit{Reference Model}.
+
+% -------------------------------------------------------------------------
+\subsection{Dynamic Arrays}
+
+\textbf{Dynamic Array} là mảng một chiều chưa cố định kích thước lúc biên dịch; bộ nhớ được cấp phát hoặc thay đổi kích thước linh hoạt ngay tại thời điểm chạy (\textit{runtime}).
+\begin{itemize}[leftmargin=1.5cm]
+    \item \textbf{Cú pháp khai báo \& cấp phát:} \texttt{data\_type array\_name[];} và khởi tạo bằng toán tử \texttt{new[N]} (có thể giữ lại dữ liệu cũ khi mở rộng bằng \texttt{arr = new[M](arr);}).
+    \item \textbf{Built-in methods:} \texttt{size()} trả về số phần tử hiện tại của mảng; \texttt{delete()} giải phóng toàn bộ phần tử đưa kích thước mảng về \texttt{0}.
+\end{itemize}
+
+\begin{lstlisting}[caption={Khai báo, cấp phát động và giải phóng Dynamic Array.}]
+int addr[] = new[5]; // Allocate a 5-element dynamic array
+bit [3:0] nibble[];
+
+initial begin
+    nibble = new[100]; // Resize to 100 elements at runtime
+    $display("Size of addr: %0d", addr.size()); // Output: 5
+    addr.delete();     // Clear array -> addr.size() becomes 0
+end
+\end{lstlisting}
+
+% -------------------------------------------------------------------------
+\subsection{Associative Arrays}
+
+Khi kích thước vùng dữ liệu chưa biết trước hoặc không gian địa chỉ phân bố thưa (\textit{sparse data space} -- ví dụ mô hình hóa bộ nhớ địa chỉ 32-bit/64-bit chỉ ghi/đọc vài ô ngẫu nhiên), \textbf{Associative Array} giúp tiết kiệm bộ nhớ tối đa vì chỉ cấp phát ô nhớ cho những phần tử thực sự được ghi tới. Kiểu khóa chỉ số (\texttt{index\_type}) có thể là bất kỳ kiểu dữ liệu nào (\texttt{int}, \texttt{bit [N:0]}, \texttt{string}, ...):
+\begin{center}
+    \texttt{data\_type array\_name[index\_type];}
+\end{center}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Các phương thức tích hợp (\textit{Built-in Methods}) của \textit{Associative Array}.}
+\label{tab:sv_assoc_methods}
+\setlength{\tabcolsep}{6pt}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{|p{5.4cm}|p{10.8cm}|}
+\hline
+\textbf{Method} & \textbf{Mô tả chức năng} \\ \hline
+\texttt{num()} & Trả về số lượng phần tử hiện có trong mảng (\texttt{0} nếu mảng rỗng). \\ \hline
+\texttt{delete([input index])} & Xóa phần tử tại khóa \texttt{index}; nếu bỏ trống đối số sẽ xóa toàn bộ mảng. \\ \hline
+\texttt{exists(input index)} & Kiểm tra khóa \texttt{index} đã tồn tại hay chưa (trả về \texttt{1} nếu có, \texttt{0} nếu không). \\ \hline
+\texttt{first(ref index)} / \texttt{last(ref index)} & Gán khóa nhỏ nhất / lớn nhất vào biến \texttt{index}; trả về \texttt{0} nếu mảng rỗng, ngược lại trả về \texttt{1}. \\ \hline
+\texttt{next(ref index)} / \texttt{prev(ref index)} & Cập nhật \texttt{index} sang khóa kế tiếp lớn hơn / liền trước nhỏ hơn và trả về \texttt{1} (trả về \texttt{0} nếu không còn phần tử tiếp theo). \\ \hline
+\end{tabular}
+\end{table}
+
+\begin{lstlisting}[caption={Sử dụng Associative Array đánh khóa bằng kiểu string.}]
+bit [7:0] age[string]; // Associative array of 8-bit vectors indexed by string
+initial begin
+    age["john"]  = 18;
+    age["david"] = 25;
+    if (age.exists("john"))
+        $display("john is %0d, total entries = %0d", age["john"], age.num());
+end
+\end{lstlisting}
+
+% -------------------------------------------------------------------------
+\subsection{Queues}
+
+\textbf{Queue} (\texttt{data\_type queue\_name[\$];}) kết hợp ưu điểm của mảng và danh sách liên kết: tự động co giãn kích thước và cho phép chèn/lấy phần tử nhanh chóng ở cả hai đầu \textbf{Front} (chỉ số \texttt{0}) lẫn \textbf{Back} (chỉ số \texttt{\$}) hoặc tại vị trí bất kỳ (Hình~\ref{fig:sv_queue_arch}). Trong kiểm chứng, \textit{Queue} là cấu trúc chuẩn để xây dựng \textbf{Reference Model} cho bộ đệm \textbf{FIFO} hoặc hàng đợi gói tin trong \textbf{Scoreboard}.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    font=\sffamily\small,
+    qcell/.style={draw=white, thick, fill=cyan!60!teal!75, minimum width=1.1cm, minimum height=0.72cm},
+    pbox/.style={draw=black!80, thick, fill=bkblue!65, minimum width=0.85cm, minimum height=0.55cm},
+    arr/.style={-{Stealth[length=2.4mm, width=1.8mm]}, line width=0.95pt}
+]
+    % Queue cells: Front ... Back
+    \node[qcell] (c0) at (0.0, 0) {};
+    \node[qcell] (c1) at (1.12, 0) {};
+    \node[qcell] (c2) at (2.24, 0) {};
+    \node[qcell] (c3) at (3.36, 0) {};
+    \node[font=\bfseries\large, text=bkblue] at (4.35, 0) {$\cdots$};
+    \node[qcell] (c4) at (5.35, 0) {};
+    \node[qcell] (c5) at (6.47, 0) {};
+
+    % Labels Front & Back
+    \node[font=\sffamily\normalsize\bfseries, anchor=south] at (0.0, 0.42) {Front (\texttt{0})};
+    \node[font=\sffamily\normalsize\bfseries, anchor=south] at (6.47, 0.42) {Back (\texttt{\$})};
+
+    % Incoming item boxes
+    \node[pbox] (inL) at (-1.45, 0.95) {};
+    \node[pbox] (inR) at (7.92, 0.95) {};
+
+    % Left push_front / pop_front
+    \draw[arr, black!85] (inL.south) to[bend right=28] (c0.west);
+    \node[font=\ttfamily\small, anchor=east] at (-1.65, 0.35) {push\_front()};
+
+    \draw[arr, red!75!black, densely dashed] (c0.west) to[bend left=28] (-1.65, -0.75);
+    \node[font=\ttfamily\small, anchor=east, text=red!75!black] at (-1.65, -0.60) {pop\_front()};
+
+    % Right push_back / pop_back
+    \draw[arr, black!85] (inR.south) to[bend left=28] (c5.east);
+    \node[font=\ttfamily\small, anchor=west] at (8.12, 0.35) {push\_back()};
+
+    \draw[arr, red!75!black, densely dashed] (c5.east) to[bend right=28] (8.12, -0.75);
+    \node[font=\ttfamily\small, anchor=west, text=red!75!black] at (8.12, -0.60) {pop\_back()};
+\end{tikzpicture}
+\caption{Cơ chế thêm/lấy phần tử ở hai đầu \textit{Front} và \textit{Back} của \textit{Queue} (\texttt{[\$]}).}
+\label{fig:sv_queue_arch}
+\end{figure}
+
+\begin{itemize}[leftmargin=1.5cm]
+    \item \textbf{Queue methods:} \texttt{size()} (số phần tử hiện có), \texttt{insert(index, item)} (chèn \texttt{item} vào vị trí \texttt{index}), \texttt{delete(index)} (xóa phần tử tại \texttt{index}), \texttt{push\_front(item)} / \texttt{push\_back(item)} (đẩy vào đầu/cuối hàng đợi), và \texttt{pop\_front()} / \texttt{pop\_back()} (lấy ra và xóa phần tử đầu/cuối hàng đợi).
+\end{itemize}
+
+\begin{lstlisting}[caption={Thao tác Queue làm bộ đệm FIFO (push\_back và pop\_front).}]
+bit [7:0] fifo_ref_q[$]; // Queue of 8-bit data
+initial begin
+    fifo_ref_q.push_back(8'h24); // Write to back of FIFO
+    fifo_ref_q.push_back(8'h81);
+    $display("Front=%h, Size=%0d", fifo_ref_q.pop_front(), fifo_ref_q.size()); // 24, 1
+end
+\end{lstlisting}
+
+% -------------------------------------------------------------------------
+\subsection{Unpacked vs. Packed Structures}
+
+Từ khóa \textbf{\texttt{struct}} gom nhiều biến thành viên có kiểu dữ liệu khác nhau thành một đơn vị thống nhất (thường đi kèm \texttt{typedef}). SystemVerilog phân biệt hai cách tổ chức bộ nhớ (Hình~\ref{fig:sv_struct_packed}):
+\begin{enumerate}[leftmargin=1.5cm]
+    \item \textbf{Unpacked Structure (\texttt{struct} -- mặc định):} Chỉ gom nhóm mặt logic, mỗi trường được lưu trữ độc lập và truy xuất riêng lẻ qua dấu chấm (\texttt{pkt.byte1 = 8'hAA;}) hoặc gán theo danh sách \texttt{'\{...\}}.
+    \item \textbf{Packed Structure (\texttt{struct packed}):} Ghép liền kề các trường thành một vector bit liên tục duy nhất trong bộ nhớ, trong đó \textbf{thành viên khai báo đầu tiên nằm ở trọng số cao nhất (MSB)}. Có thể gán/cắt lát toàn bộ cấu trúc như một vector số nguyên (\texttt{pkt = 32'hAABB\_1234;}). \textit{Lưu ý:} Chỉ chứa các kiểu số nguyên (\texttt{bit}, \texttt{logic}, \texttt{int}, \texttt{reg}, \texttt{time}); nếu có bất kỳ thành viên nào là \textit{4-state} thì toàn bộ \texttt{struct packed} được ép sang \textit{4-state}.
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    font=\sffamily\small,
+    hdr/.style={draw=black!85, thick, fill=gray!12, minimum width=3.0cm, minimum height=0.62cm, font=\sffamily\small\bfseries},
+    cell/.style={draw=black!85, thick, fill=white, minimum height=0.68cm, font=\ttfamily\small},
+    pad/.style={draw=black!85, thick, fill=orange!20, minimum height=0.68cm}
+]
+    % Left: Unpacked
+    \node[hdr] at (-4.2, 1.85) {Unpacked (\texttt{struct})};
+    \node[pad, minimum width=1.9cm] at (-5.15, 0.95) {};
+    \node[cell, minimum width=1.9cm] at (-3.25, 0.95) {byte1 [7:0]};
+    \node[pad, minimum width=1.9cm] at (-5.15, 0.27) {};
+    \node[cell, minimum width=1.9cm] at (-3.25, 0.27) {byte2 [7:0]};
+    \node[cell, minimum width=3.8cm] at (-4.20, -0.41) {word [15:0]};
+
+    % Divider
+    \draw[thick, bkblue!70] (0.0, -0.95) -- (0.0, 2.25);
+
+    % Right: Packed
+    \node[hdr] at (4.4, 1.85) {Packed (\texttt{struct packed})};
+    \node[cell, minimum width=1.8cm, fill=cyan!8] at (1.70, 0.65) {byte1};
+    \node[cell, minimum width=1.8cm, fill=cyan!8] at (3.50, 0.65) {byte2};
+    \node[cell, minimum width=3.6cm, fill=cyan!8] at (6.20, 0.65) {word};
+    \node[font=\ttfamily\scriptsize, text=black!75] at (0.95, 0.12) {31};
+    \node[font=\ttfamily\scriptsize, text=black!75] at (2.48, 0.12) {24};
+    \node[font=\ttfamily\scriptsize, text=black!75] at (4.28, 0.12) {16};
+    \node[font=\ttfamily\scriptsize, text=black!75] at (7.88, 0.12) {0};
+    \node[font=\sffamily\footnotesize\itshape, text=bkblue] at (4.4, -0.38) {Contiguous 32-bit vector (First member = MSB)};
+\end{tikzpicture}
+\caption{Tổ chức lưu trữ của \textit{Unpacked Structure} so với \textit{Packed Structure}.}
+\label{fig:sv_struct_packed}
+\end{figure}
+
+\begin{lstlisting}[caption={So sánh gán dữ liệu cho Unpacked Structure và Packed Structure.}]
+typedef struct        { logic [7:0] byte1, byte2; logic [15:0] word; } s_unpacked_t;
+typedef struct packed { logic [7:0] byte1, byte2; logic [15:0] word; } s_packed_t;
+
+s_unpacked_t u_pkt = '{8'hAA, 8'hBB, 16'h1234}; // Member-wise / literal assignment
+s_packed_t   p_pkt = 32'hAABB_1234;             // Whole 32-bit vector assignment
+// Both yield: byte1 = 8'hAA, byte2 = 8'hBB, word = 16'h1234
+\end{lstlisting}
+
+% -------------------------------------------------------------------------
+\subsection{Multi-Dimensional Arrays \& \texttt{\$readmemh / \$readmemb}}
+
+Mảng đa chiều trong SystemVerilog kết hợp linh hoạt các chiều \textbf{packed} (viết \textbf{bên trái} tên mảng -- quy định cách đóng gói các bit liền kề trong một phần tử) và các chiều \textbf{unpacked} (viết \textbf{bên phải} tên mảng -- quy định không gian đánh địa chỉ hàng/cột/bank bộ nhớ):
+\begin{center}
+    $\texttt{bit } \underbrace{\texttt{[a:b][c:d]}}_{\textrm{\textbf{packed}}} \texttt{ mem } \underbrace{\texttt{[t:u][w:x]}}_{\textrm{\textbf{unpacked}}}\texttt{;}$
+\end{center}
+Khi truy xuất hoặc cắt lát (\textit{slicing}), chỉ số \textbf{unpacked} luôn được viết trước (từ trái qua phải), tiếp theo mới đến chỉ số \textbf{packed}. Ngoài ra, mảng bộ nhớ 1D hoặc đa chiều có thể nạp trực tiếp dữ liệu từ file văn bản dạng Hex hoặc Binary bằng \texttt{\$readmemh} và \texttt{\$readmemb}:
+
+\begin{lstlisting}[caption={Truy xuất mảng đa chiều Packed/Unpacked và nạp dữ liệu bằng \$readmemh.}]
+bit [3:0][7:0] mem [4:1];     // 4-word unpacked array; each word packs 4 bytes (32 bits)
+logic [7:0] sram [0:1][0:15]; // 2D unpacked array (2 banks x 16 rows of 8-bit data)
+
+initial begin
+    mem[3]          = mem[2];          // Copy entire 32-bit packed word
+    mem[4][1][3:0]  = mem[3][2][7:4];  // Unpacked idx [4], byte [1], lower nibble [3:0]
+    $readmemh("memory_data_2d.hex", sram); // Load hex file into 2D array (optional start/end addr)
+end
+\end{lstlisting}
+
+% -------------------------------------------------------------------------
+\subsection{Array Manipulation Methods}
+
+SystemVerilog hỗ trợ sẵn nhóm phương thức thao tác mảng giúp sắp xếp (\textit{Order}), tìm kiếm/lọc (\textit{Search}) và rút gọn (\textit{Reduce}) mà không cần viết vòng lặp thủ công, theo cú pháp chung:
+\begin{center}
+    \texttt{array.method\_name() [with (expression)]}
+\end{center}
+Trong mệnh đề điều kiện \texttt{with (...)}, biến lặp mặc định đại diện cho từng phần tử là \texttt{item} (hoặc đặt tên riêng qua đối số \texttt{find(x) with (x > 25)}). Các phương thức thuộc nhóm \textit{Search} luôn trả về một hàng đợi (\textit{queue}) chứa các phần tử hoặc chỉ số thỏa mãn (Bảng~\ref{tab:sv_array_methods}).
+
+\begin{table}[H]
+\centering
+\small
+\caption{Tổng hợp các phương thức thao tác mảng (\textit{Array Manipulation Methods}).}
+\label{tab:sv_array_methods}
+\setlength{\tabcolsep}{5pt}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{|p{3.0cm}|p{4.6cm}|p{8.6cm}|}
+\hline
+\textbf{Nhóm} & \textbf{Methods} & \textbf{Mô tả chức năng} \\ \hline
+\textbf{Order} & \texttt{reverse()}, \texttt{sort()}, \texttt{rsort()}, \texttt{shuffle()} & Đảo ngược thứ tự (\texttt{reverse} -- cho cả packed/unpacked); sắp xếp tăng dần (\texttt{sort}), giảm dần (\texttt{rsort}) hoặc xáo trộn ngẫu nhiên (\texttt{shuffle}) trên mảng unpacked. \\ \hline
+\textbf{Search} \newline \textit{(Min / Max / Unique)} & \texttt{min()}, \texttt{max()}, \texttt{unique()}, \texttt{unique\_index()} & Trả về queue chứa giá trị nhỏ nhất (\texttt{min}), lớn nhất (\texttt{max}), danh sách các phần tử không trùng lặp (\texttt{unique}) hoặc chỉ số của chúng (\texttt{unique\_index}). \\ \hline
+\textbf{Search} \newline \textit{(Locator + \texttt{with})} & \texttt{find()}, \texttt{find\_index()}, \texttt{find\_first()}, \texttt{find\_first\_index()}, \texttt{find\_last()}, \texttt{find\_last\_index()} & Bắt buộc đi kèm mệnh đề \texttt{with (...)}; trả về queue gồm tất cả phần tử / phần tử đầu tiên / phần tử cuối cùng (hoặc chỉ số \texttt{\_index} tương ứng) thỏa biểu thức điều kiện. \\ \hline
+\textbf{Reduce} & \texttt{sum()}, \texttt{product()}, \texttt{and()}, \texttt{or()}, \texttt{xor()} & Tính tổng số học (\texttt{sum}), tích (\texttt{product}), hoặc rút gọn bitwise \texttt{\&}, \texttt{|}, \texttt{\textasciicircum} trên toàn bộ phần tử (hỗ trợ biến đổi từng phần tử qua \texttt{with}). \\ \hline
+\end{tabular}
+\end{table}
+
+\begin{lstlisting}[caption={Ứng dụng các phương thức Order, Search (with) và Reduce trên mảng.}]
+int arr[] = '{50, 20, 30, 10, 20};
+int q[$], idx[$], total;
+
+initial begin
+    arr.sort();                             // Order  -> '{10, 20, 20, 30, 50}
+    q     = arr.unique();                   // Unique -> '{10, 20, 30, 50}
+    q     = arr.find(x) with (x > 25);      // Search -> '{30, 50}
+    idx   = arr.find_index with (item == 20); // Index  -> '{1, 2}
+    total = arr.sum();                      // Reduce -> 130
+end
+\end{lstlisting}
+
+
+% =========================================================================
+\section{Control Flow}
+
+Các cấu trúc điều khiển luồng thực thi (\textit{Control Flow}) trong SystemVerilog được tối ưu hóa giúp viết kịch bản kiểm chứng ngắn gọn, an toàn phạm vi biến và dễ bảo trì thông qua nhóm câu lệnh rẽ nhánh (\textit{Condition Statements}), vòng lặp (\textit{Loop Statements}) và lệnh nhảy (\textit{Jump Statements}).
+
+% -------------------------------------------------------------------------
+\subsection{Condition Statements (\texttt{if-else}, \texttt{inside}, \texttt{match} \& \texttt{case})}
+
+Bên cạnh cấu trúc rẽ nhánh \texttt{if} / \texttt{else if} / \texttt{else} tiêu chuẩn, SystemVerilog cung cấp các cơ chế đối sánh mẫu (\textit{pattern/set matching}) rất hữu hiệu trong Testbench:
+\begin{itemize}[leftmargin=1.5cm]
+    \item \textbf{Toán tử tập hợp \texttt{inside}:} Kiểm tra nhanh một biểu thức có thuộc tập giá trị rời rạc hoặc dải giá trị \texttt{[low:high]} hay không (ví dụ: \texttt{if (state inside \{IDLE, START\})} hoặc \texttt{if (addr inside \{[8'h00:8'h0F], 8'hFF\})}), thay thế cho chuỗi điều kiện \texttt{||} dài dòng.
+    \item \textbf{Đối sánh mẫu chuỗi \texttt{match()}:} Hỗ trợ so khớp biểu thức mẫu trên kiểu \texttt{string} (ví dụ: \texttt{if (proc.match("RUN"))} khớp cho cả \texttt{"RUN\_PROCESS1"} lẫn \texttt{"RUN\_PROCESS2"}).
+    \item \textbf{Cấu trúc \texttt{case / casez / casex}:} Cho phép gộp nhiều nhãn cùng nhánh cách nhau bởi dấu phẩy (\texttt{4'b0010, 4'b0011: ...}) và nhánh mặc định \texttt{default}. Trong đó \texttt{casez} coi bit \texttt{z / ?} là \textit{don't-care}, còn \texttt{casex} coi cả \texttt{x} và \texttt{z / ?} là \textit{don't-care}.
+\end{itemize}
+
+\begin{lstlisting}[caption={Rẽ nhánh với toán tử inside, string match() và cấu trúc case.}]
+typedef enum logic [1:0] {IDLE=2'b00, START=2'b01, RUNNING=2'b10, DONE=2'b11} state_t;
+state_t state = START;
+string  proc  = "RUN_PROCESS1";
+logic [3:0] sel = 4'b0110; logic [7:0] out;
+
+initial begin
+    if (state inside {IDLE, START})
+        $display("State is IDLE or START");
+    if (proc.match("RUN"))
+        $display("Matched RUN process: %s", proc);
+
+    case (sel)
+        4'b0000:          out = 8'h00;
+        4'b0010, 4'b0011: out = 8'h22; // Match either 4'b0010 or 4'b0011
+        4'b0110, 4'b0111: out = 8'h55;
+        default:          out = 8'hFF;
+    endcase
+end
+\end{lstlisting}
+
+% -------------------------------------------------------------------------
+\subsection{Loop Statements (\texttt{for}, \texttt{foreach}, \texttt{while} \& \texttt{do...while})}
+
+SystemVerilog cung cấp đầy đủ các cấu trúc lặp (\texttt{for}, \texttt{foreach}, \texttt{while}, \texttt{do...while}, \texttt{repeat}, \texttt{forever}) với những đặc điểm cốt lõi sau:
+\begin{enumerate}[leftmargin=1.5cm]
+    \item \textbf{Vòng lặp \texttt{for} khai báo biến cục bộ \& đa phép gán:} Cho phép khai báo trực tiếp biến đếm bên trong tiêu đề vòng lặp (\texttt{for (int i = 0; i < 10; i++)}) giúp cô lập phạm vi biến (tránh xung đột khi nhiều tiến trình chạy song song), đồng thời cho phép khởi tạo và cập nhật nhiều biến phân cách bằng dấu phẩy (\texttt{for (int i = 0, j = 9; i < 10; i++, j-{}-)}).
+    \item \textbf{Vòng lặp \texttt{foreach}:} Cú pháp \texttt{foreach (arr[i])} (hoặc \texttt{foreach (mem[i, j])} cho mảng đa chiều) tự động duyệt qua toàn bộ chỉ số hợp lệ của mảng cố định, \textit{Dynamic Array}, \textit{Queue} và \textit{Associative Array} mà không cần quản lý cận trên/dưới.
+    \item \textbf{Vòng lặp \texttt{while} so với \texttt{do...while}:} Vòng lặp \texttt{while (cond)} kiểm tra điều kiện \textbf{trước} khi vào thân lặp, trong khi \texttt{do ... while (cond);} thực thi thân lặp \textbf{ít nhất một lần} rồi mới kiểm tra điều kiện ở cuối vòng (Hình~\ref{fig:sv_while_dowhile}).
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    font=\sffamily\small,
+    cond/.style={diamond, aspect=2.1, draw=bkblue, thick, fill=cyan!10, inner sep=2pt, font=\ttfamily\footnotesize\bfseries},
+    proc/.style={rectangle, rounded corners=2pt, draw=black!80, thick, fill=orange!10, minimum width=2.8cm, minimum height=0.68cm, font=\sffamily\footnotesize\bfseries},
+    arr/.style={-{Stealth[length=2.2mm, width=1.6mm]}, thick, black!80}
+]
+    % Left: while
+    \node[font=\sffamily\small\bfseries, text=bkblue] at (-3.8, 2.35) {\texttt{while (cond)} loop};
+    \node[cond] (wc) at (-3.8, 1.35) {cond ?};
+    \node[proc] (wb) at (-3.8, 0.05) {Loop Body};
+    \draw[arr] (-3.8, 2.05) -- (wc.north);
+    \draw[arr] (wc.south) -- node[right, font=\scriptsize\bfseries, text=green!50!black] {True} (wb.north);
+    \draw[arr] (wb.west) -- ++(-0.75, 0) |- (wc.west);
+    \draw[arr] (wc.east) -- ++(0.95, 0) node[above, midway, font=\scriptsize\bfseries, text=red!70!black] {False} -- ++(0, -1.75);
+
+    % Divider
+    \draw[thick, gray!55, dashed] (0.2, -0.55) -- (0.2, 2.55);
+
+    % Right: do...while
+    \node[font=\sffamily\small\bfseries, text=bkblue] at (4.2, 2.35) {\texttt{do ... while (cond);} loop};
+    \node[proc] (db) at (4.2, 1.40) {Loop Body};
+    \node[cond] (dc) at (4.2, 0.10) {cond ?};
+    \draw[arr] (4.2, 2.05) -- (db.north);
+    \draw[arr] (db.south) -- (dc.north);
+    \draw[arr] (dc.west) -- ++(-0.85, 0) node[above, near start, font=\scriptsize\bfseries, text=green!50!black] {True} |- (db.west);
+    \draw[arr] (dc.east) -- ++(1.05, 0) node[above, midway, font=\scriptsize\bfseries, text=red!70!black] {False};
+\end{tikzpicture}
+\caption{Khác biệt thứ tự kiểm tra điều kiện giữa vòng lặp \texttt{while} và \texttt{do...while}.}
+\label{fig:sv_while_dowhile}
+\end{figure}
+
+% -------------------------------------------------------------------------
+\subsection{Jump Statements (\texttt{break}, \texttt{continue} \& \texttt{return})}
+
+Ba câu lệnh nhảy (\textit{Jump Statements}) giúp điều hướng tức thời luồng thực thi bên trong vòng lặp và chương trình con:
+\begin{itemize}[leftmargin=1.5cm]
+    \item \textbf{\texttt{break}:} Thoát ngay lập tức ra khỏi vòng lặp bao ngoài gần nhất (\textit{Exit the loop}).
+    \item \textbf{\texttt{continue}:} Bỏ qua các câu lệnh còn lại của lần lặp hiện tại và chuyển thẳng sang bước lặp kế tiếp (\textit{Jump to next iteration}).
+    \item \textbf{\texttt{return [expr]}:} Thoát sớm khỏi một \texttt{task} (\texttt{return;}) hoặc thoát và trả về giá trị từ một \texttt{function} (\texttt{return val;}).
+\end{itemize}
+
+\begin{lstlisting}[caption={Kết hợp vòng lặp for đa biến, foreach và các lệnh nhảy continue / break.}]
+int array[5] = '{default: 10};
+
+initial begin
+    // Multi-variable for loop with local loop counters
+    for (int i = 0, j = 4; i < 5; i++, j--) begin
+        if (i == 1) continue; // Skip iteration i = 1
+        if (i == 4) break;    // Exit loop early when i = 4
+        array[i] = i + j;
+    end
+
+    // Iterate cleanly over all elements with foreach
+    foreach (array[idx])
+        $display("array[%0d] = %0d", idx, array[idx]);
+end
+\end{lstlisting}
+
+
+% =========================================================================
+\section{Dynamic Processes}
+
+Trong môi trường kiểm chứng, nhiều hoạt động như phát kích thích (\textit{Driver}), thu thập giao dịch (\textit{Monitor}), kiểm tra (\textit{Scoreboard}) và bộ đếm thời gian chờ (\textit{Timeout Watchdog}) phải vận hành đồng thời. SystemVerilog cung cấp các khối tiến trình động \texttt{fork...join} cùng các lệnh điều khiển \texttt{wait fork} và \texttt{disable fork} để tạo và quản lý các luồng song song (\textit{concurrent threads}).
+
+% -------------------------------------------------------------------------
+\subsection{\texttt{fork...join}, \texttt{fork...join\_any} \& \texttt{fork...join\_none}}
+
+Mỗi câu lệnh đơn (hoặc mỗi cụm \texttt{begin...end}) đặt trực tiếp bên trong khối \texttt{fork} sẽ được khởi chạy như một luồng độc lập (\textit{parallel thread}). Tùy theo từ khóa kết thúc khối, tiến trình cha (\textit{parent process}) sẽ đồng bộ theo một trong ba cơ chế (Hình~\ref{fig:sv_fork_join}):
+\begin{itemize}[leftmargin=1.5cm]
+    \item \textbf{\texttt{fork ... join}:} Tiến trình cha tạm dừng chờ đến khi \textbf{tất cả} các tiến trình con hoàn tất mới chạy tiếp câu lệnh phía sau.
+    \item \textbf{\texttt{fork ... join\_any}:} Tiến trình cha chạy tiếp ngay khi \textbf{bất kỳ một} tiến trình con nào hoàn tất đầu tiên; các tiến trình con còn lại vẫn tiếp tục chạy ngầm (\textit{background}).
+    \item \textbf{\texttt{fork ... join\_none}:} Tiến trình cha chạy tiếp \textbf{ngay lập tức} mà không chờ bất kỳ tiến trình con nào; các tiến trình con được xếp lịch chạy ngầm ngay khi tiến trình cha gặp điểm dừng thời gian hoặc kết thúc.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    font=\sffamily\small,
+    fbox/.style={rectangle, draw=bkblue, thick, fill=bkblue!80, text=white, minimum width=2.2cm, minimum height=0.58cm, font=\ttfamily\small\bfseries},
+    thread/.style={rectangle, draw=red!55!black, thick, fill=red!65!orange!75, minimum width=0.58cm},
+    arr/.style={-{Stealth[length=2.0mm, width=1.5mm]}, line width=0.9pt, black!85}
+]
+    % --- 1. fork ... join ---
+    \node[fbox] (f1) at (-5.4, 2.35) {fork};
+    \node[thread, minimum height=1.55cm] (t1a) at (-6.35, 0.70) {};
+    \node[thread, minimum height=1.10cm, anchor=north] (t1b) at (-5.40, 1.475) {};
+    \node[thread, minimum height=1.35cm, anchor=north] (t1c) at (-4.45, 1.475) {};
+    \node[fbox] (j1) at (-5.4, -0.85) {join};
+
+    \draw[thick] (f1.south) -- (-5.4, 1.82);
+    \draw[arr] (-5.4, 1.82) -| (t1a.north);
+    \draw[arr] (-5.4, 1.82) -- (t1b.north);
+    \draw[arr] (-5.4, 1.82) -| (t1c.north);
+
+    \draw[thick] (t1a.south) |- (-5.4, -0.32);
+    \draw[thick] (t1b.south) -- (-5.4, -0.32);
+    \draw[thick] (t1c.south) |- (-5.4, -0.32);
+    \draw[arr] (-5.4, -0.32) -- (j1.north);
+
+    % --- 2. fork ... join_any ---
+    \node[fbox] (f2) at (0.0, 2.35) {fork};
+    \node[thread, minimum height=1.15cm, anchor=north] (t2a) at (-0.95, 1.475) {};
+    \node[thread, minimum height=1.55cm] (t2b) at (0.00, 0.70) {};
+    \node[thread, minimum height=1.55cm] (t2c) at (0.95, 0.70) {};
+    \node[fbox] (j2) at (0.0, -0.85) {join\_any};
+
+    \draw[thick] (f2.south) -- (0.0, 1.82);
+    \draw[arr] (0.0, 1.82) -| (t2a.north);
+    \draw[arr] (0.0, 1.82) -- (t2b.north);
+    \draw[arr] (0.0, 1.82) -| (t2c.north);
+
+    \draw[arr] (t2a.south) -- (-0.95, -0.32) -| (j2.north);
+    \draw[arr, densely dashed, black!60] (t2b.south) -- ++(0, -0.35);
+    \draw[arr, densely dashed, black!60] (t2c.south) -- ++(0, -0.35);
+
+    % --- 3. fork ... join_none ---
+    \node[fbox] (f3) at (5.4, 2.35) {fork};
+    \node[thread, minimum height=1.45cm, anchor=north] (t3a) at (4.55, 1.475) {};
+    \node[thread, minimum height=1.45cm, anchor=north] (t3b) at (5.45, 1.475) {};
+    \node[thread, minimum height=1.45cm, anchor=north] (t3c) at (6.35, 1.475) {};
+    \node[fbox] (j3) at (5.4, -0.85) {join\_none};
+
+    \draw[thick] (f3.south) -- (5.4, 1.82);
+    \draw[arr] (5.4, 1.82) -| (t3a.north);
+    \draw[arr] (5.4, 1.82) -| (t3b.north);
+    \draw[arr] (5.4, 1.82) -| (t3c.north);
+    % Bypass directly to join_none
+    \draw[arr, bkblue, line width=1.0pt] (5.4, 1.82) -- (3.85, 1.82) |- (j3.west);
+    \draw[arr, densely dashed, black!60] (t3a.south) -- ++(0, -0.35);
+    \draw[arr, densely dashed, black!60] (t3b.south) -- ++(0, -0.35);
+    \draw[arr, densely dashed, black!60] (t3c.south) -- ++(0, -0.35);
+\end{tikzpicture}
+\caption{Cơ chế đồng bộ luồng của \texttt{fork...join}, \texttt{fork...join\_any} và \texttt{fork...join\_none}.}
+\label{fig:sv_fork_join}
+\end{figure}
+
+\begin{lstlisting}[caption={Khởi chạy ba tiến trình song song bằng khối fork...join.}]
+initial begin
+    $display("[%0t] Start fork-join", $time);
+    fork
+        #30 $display("[%0t] Thread 1 finished", $time); // Thread 1 (30ns)
+        begin                                           // Thread 2 (5ns + 10ns = 15ns)
+            #5  $display("[%0t] Thread 2 processing", $time);
+            #10 $display("[%0t] Thread 2 finished", $time);
+        end
+        #20 $display("[%0t] Thread 3 finished", $time); // Thread 3 (20ns)
+    join
+    $display("[%0t] End fork-join", $time);             // Resumes at t = 30ns
+end
+\end{lstlisting}
+
+% -------------------------------------------------------------------------
+\subsection{Process Control: \texttt{wait fork}, \texttt{disable fork} \& Safe Guarding}
+
+Khi sử dụng \texttt{join\_any} hoặc \texttt{join\_none}, các tiến trình con vẫn chạy ngầm sau khi khối \texttt{fork} kết thúc. SystemVerilog cung cấp các câu lệnh kiểm soát vòng đời tiến trình con:
+\begin{enumerate}[leftmargin=1.5cm]
+    \item \textbf{\texttt{wait fork;}:} Tạm dừng tiến trình hiện tại cho đến khi \textbf{mọi tiến trình con} do nó sinh ra trước đó đều kết thúc hoàn toàn.
+    \item \textbf{\texttt{disable fork;}:} Chấm dứt đệ quy (\textit{recursive termination}) toàn bộ các tiến trình con và tiến trình cháu đang chạy của tiến trình gọi lệnh -- rất phổ biến khi kết hợp với \texttt{fork...join\_any} để tạo cơ chế \textit{Timeout Watchdog}.
+    \item \textbf{Cô lập phạm vi hủy bằng \texttt{fork...join} Guard hoặc \texttt{disable} Label:} Vì \texttt{disable fork} sẽ hủy tất cả luồng chạy ngầm cùng thuộc một tiến trình cha (kể cả các luồng \texttt{join\_none} khởi tạo từ trước), thực tế kiểm chứng sử dụng một trong hai kỹ thuật bảo vệ:
+    \begin{itemize}[leftmargin=0.8cm]
+        \item \textit{\texttt{fork begin ... end join} Guard:} Bọc cụm \texttt{fork...join\_any} + \texttt{disable fork} vào trong một khối \texttt{fork begin ... end join} bao ngoài để giới hạn phạm vi hủy chỉ nằm trong tiến trình con trung gian.
+        \item \textit{Statement Label (\texttt{disable LABEL;}):} Đặt nhãn cho khối (\texttt{fork : PROCESS}) và gọi \texttt{disable PROCESS;} để chỉ hủy đích danh khối đó.
+    \end{itemize}
+\end{enumerate}
+
+\begin{lstlisting}[caption={Sử dụng wait fork, fork...join guard và disable label an toàn.}]
+initial begin
+    fork
+        forever #10 $display("[%0t] Background monitor active", $time);
+    join_none
+
+    // Safe Guard: disable fork only kills threads inside this guard block
+    fork begin
+        fork : TIMEOUT_CHECK
+            begin #20 $display("[%0t] Data received!", $time); end
+            begin #50 $display("[%0t] ERROR: Timeout!", $time); end
+        join_any
+        disable fork; // Terminates the #50 timeout thread without killing background monitor
+    end join
+end
+\end{lstlisting}
+
+
+% =========================================================================
+\section{Inter-Process Communication (IPC)}
+
+Khi nhiều tiến trình chạy song song bằng \texttt{fork...join*}, chúng cần đồng bộ thời điểm thực thi, phân xử quyền truy cập tài nguyên dùng chung và truyền dữ liệu giao dịch cho nhau. SystemVerilog cung cấp sẵn ba cơ chế giao tiếp liên tiến trình (\textit{IPC}): \textbf{\texttt{event}}, \textbf{\texttt{semaphore}} và \textbf{\texttt{mailbox}}.
+
+% -------------------------------------------------------------------------
+\subsection{\texttt{event}}
+
+Kiểu \textbf{\texttt{event}} dùng để phát tín hiệu đồng bộ thời điểm giữa các luồng mà không mang theo dữ liệu:
+\begin{itemize}[leftmargin=1.5cm]
+    \item \textbf{Phát sự kiện:} Dùng toán tử \texttt{-> ev;} để kích hoạt sự kiện \texttt{ev}.
+    \item \textbf{Chờ sự kiện:} Dùng \texttt{@(ev);} (nhạy theo cạnh -- luồng chờ phải thực thi trước thời điểm phát \texttt{->}) hoặc dùng \textbf{\texttt{wait(ev.triggered);}} (nhạy theo mức trong cùng bước thời gian mô phỏng -- giúp tránh lỗi \textit{race condition} khi lệnh phát \texttt{->} và lệnh chờ xảy ra ở cùng một thời điểm \texttt{t}).
+\end{itemize}
+
+\begin{lstlisting}[caption={Đồng bộ hai tiến trình song song bằng event.}]
+event my_event;
+
+initial begin
+    fork
+        begin #10 -> my_event; $display("[%0t] Event triggered", $time); end
+        begin wait(my_event.triggered); $display("[%0t] Event detected", $time); end
+    join
+end
+\end{lstlisting}
+
+% -------------------------------------------------------------------------
+\subsection{\texttt{semaphore}}
+
+\textbf{\texttt{semaphore}} là lớp tích hợp sẵn hoạt động như một ``chiếc chìa khóa'' phân xử độc quyền (\textit{mutual exclusion}) khi nhiều tiến trình cùng muốn truy cập chung một tài nguyên vật lý (như một bus dùng chung của \textbf{DUT}):
+\begin{itemize}[leftmargin=1.5cm]
+    \item \texttt{semaphore key = new(N);}: Khởi tạo bộ semaphore chứa sẵn \texttt{N} chìa khóa (thường \texttt{N = 1}).
+    \item \texttt{key.get(M);}: Yêu cầu lấy \texttt{M} chìa khóa (\textit{blocking} -- nếu chưa đủ khóa, tiến trình sẽ xếp hàng chờ đến khi có khóa trả về).
+    \item \texttt{key.try\_get(M);}: Thử lấy \texttt{M} chìa khóa kiểu \textit{non-blocking} (trả về \texttt{1} nếu lấy được ngay, trả về \texttt{0} và chạy tiếp nếu hết khóa).
+    \item \texttt{key.put(M);}: Trả lại \texttt{M} chìa khóa vào kho sau khi dùng xong tài nguyên.
+\end{itemize}
+
+\begin{lstlisting}[caption={Phân xử quyền truy cập bus dùng chung giữa hai tiến trình bằng semaphore.}]
+semaphore bus_key = new(1); // Only 1 process can own the bus at a time
+
+task drive_bus(string name, time dur);
+    bus_key.get(1);         // Acquire key (blocks if busy)
+    $display("[%0t] %s owns the bus", $time, name);
+    #(dur);
+    bus_key.put(1);         // Release key for other processes
+endtask
+
+initial fork
+    drive_bus("Write_Task", 20);
+    drive_bus("Read_Task",  10);
+join
+\end{lstlisting}
+
+% -------------------------------------------------------------------------
+\subsection{\texttt{mailbox}}
+
+\textbf{\texttt{mailbox}} là kênh truyền thông điệp theo cơ chế hàng đợi FIFO an toàn giữa các tiến trình (ví dụ truyền các gói \textit{transaction} từ \textbf{Stimulus / Producer} sang \textbf{Driver / Consumer}, hoặc từ \textbf{Monitor} về \textbf{Scoreboard}, như minh họa tại Hình~\ref{fig:sv_mailbox_ipc}).
+\begin{itemize}[leftmargin=1.5cm]
+    \item \textbf{Cú pháp khai báo:} \texttt{mailbox \#(type) mb = new([bound]);}. Nên luôn chỉ định tham số kiểu \texttt{\#(type)} (như \texttt{mailbox \#(packet\_st)}) để trình biên dịch kiểm tra chặt chẽ kiểu dữ liệu. Nếu bỏ trống \texttt{bound} (mặc định \texttt{0}), \texttt{mailbox} có sức chứa không giới hạn (\textit{unbounded}); nếu đặt \texttt{bound > 0}, lệnh \texttt{put()} sẽ tạm dừng chờ khi hộp thư đầy.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    font=\sffamily\small,
+    outer/.style={draw=black!85, line width=0.95pt, inner sep=10pt},
+    proc/.style={draw=red!70!black, line width=1.0pt, fill=white, minimum width=2.7cm, minimum height=1.0cm, font=\sffamily\normalsize\bfseries},
+    mbox/.style={draw=bkblue, line width=1.0pt, fill=cyan!10, minimum width=2.1cm, minimum height=0.82cm, font=\ttfamily\small\bfseries, text=bkblue},
+    arr/.style={-{Stealth[length=2.4mm, width=1.7mm]}, line width=1.0pt, black!85}
+]
+    \node[proc] (prod) at (-3.8, 0) {Producer};
+    \node[mbox] (mb)   at (0.0,  0) {Mailbox};
+    \node[proc] (cons) at (3.8,  0) {Consumer};
+
+    \draw[arr] (prod.east) -- node[above, font=\ttfamily\footnotesize] {put()} (mb.west);
+    \draw[arr] (mb.east)   -- node[above, font=\ttfamily\footnotesize] {get()} (cons.west);
+
+    \node[outer, fit=(prod)(mb)(cons), inner ysep=13pt, inner xsep=15pt] (tb) {};
+    \node[anchor=north west, font=\sffamily\footnotesize\bfseries] at (tb.north west) {testbench};
+\end{tikzpicture}
+\caption{Mô hình truyền dữ liệu liên tiến trình giữa \textit{Producer} và \textit{Consumer} qua \textit{Mailbox}.}
+\label{fig:sv_mailbox_ipc}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Các phương thức thao tác tích hợp của lớp \texttt{mailbox}.}
+\label{tab:sv_mailbox_methods}
+\setlength{\tabcolsep}{6pt}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{|p{5.5cm}|p{10.7cm}|}
+\hline
+\textbf{Method} & \textbf{Mô tả chức năng} \\ \hline
+\texttt{new([int bound = 0])} & Tạo đối tượng \texttt{mailbox} mới (không giới hạn nếu \texttt{bound = 0}, hoặc tối đa \texttt{bound} phần tử). \\ \hline
+\texttt{put(msg)} / \texttt{try\_put(msg)} & Đưa \texttt{msg} vào cuối hộp thư: \texttt{put()} là \textit{task} chờ nếu hộp thư đầy; \texttt{try\_put()} là \textit{function non-blocking} (trả về \texttt{>0} nếu thành công, \texttt{0} nếu đầy). \\ \hline
+\texttt{get(ref msg)} / \texttt{try\_get(ref msg)} & Lấy và xóa phần tử đầu hộp thư gán vào \texttt{msg}: \texttt{get()} chờ nếu hộp thư rỗng; \texttt{try\_get()} không chờ (trả về \texttt{0} nếu rỗng). \\ \hline
+\texttt{peek(ref msg)} / \texttt{try\_peek(ref msg)} & Sao chép phần tử đầu hộp thư vào \texttt{msg} \textbf{nhưng không xóa khỏi hộp thư} (\texttt{peek()} có chờ, \texttt{try\_peek()} không chờ). \\ \hline
+\texttt{num()} & Trả về số lượng phần tử hiện đang nằm trong \texttt{mailbox}. \\ \hline
+\end{tabular}
+\end{table}
+
+\begin{lstlisting}[caption={Truyền nhận dữ liệu đồng bộ giữa Producer và Consumer bằng mailbox.}]
+mailbox #(int) mb = new(); // Type-safe unbounded mailbox of integers
+
+task producer();
+    for (int i = 0; i < 3; i++) begin
+        mb.put(i);
+        $display("[%0t] Producer sent %0d", $time, i);
+        #10;
+    end
+endtask
+
+task consumer();
+    int val;
+    forever begin
+        mb.get(val); // Blocks until data is available in mailbox
+        $display("[%0t] Consumer received %0d", $time, val);
+    end
+endtask
+
+initial begin
+    fork
+        producer();
+        consumer();
+    join_any
+    disable fork;
+end
+\end{lstlisting}
+
+
+% =========================================================================
+\section{Tasks and Functions}
+
+Trong SystemVerilog, \textbf{\texttt{function}} và \textbf{\texttt{task}} giúp đóng gói các đoạn mã xử lý lặp lại thành chương trình con (\textit{subroutines}) dễ tái sử dụng, hỗ trợ khai báo tham số kiểu ANSI-C, viết nhiều câu lệnh trực tiếp không cần cặp \texttt{begin...end}, thoát sớm bằng \texttt{return} và truyền tham chiếu bằng từ khóa \texttt{ref}.
+
+% -------------------------------------------------------------------------
+\subsection{\texttt{function}, \texttt{void} Function \& \texttt{task}}
+
+Sự khác biệt cốt lõi khi lựa chọn giữa \texttt{function} và \texttt{task} nằm ở việc chương trình con có tiêu tốn thời gian mô phỏng hay không (Bảng~\ref{tab:sv_task_vs_func}):
+\begin{itemize}[leftmargin=1.5cm]
+    \item \textbf{\texttt{function}:} Luôn thực thi xong trong \textbf{0 đơn vị thời gian mô phỏng} (tuyệt đối không chứa \texttt{\#delay}, \texttt{@(posedge clk)}, \texttt{wait()} và không gọi được \texttt{task}); dùng cho tính toán xử lý dữ liệu, tạo mã CRC, in log hoặc so sánh kết quả.
+    \item \textbf{\texttt{function void} \& \texttt{void'(...)}:} Hàm không cần trả về giá trị được khai báo với kiểu \texttt{void}. Ngược lại, khi gọi một hàm có giá trị trả về nhưng muốn chủ động bỏ qua kết quả mà không bị trình biên dịch cảnh báo (\textit{warning}), ta ép kiểu sang \texttt{void}: \texttt{void'(my\_func());}.
+    \item \textbf{\texttt{task}:} Được phép chứa các sự kiện tiêu tốn thời gian mô phỏng (\texttt{\#}, \texttt{@}, \texttt{wait}) và gọi cả \texttt{task} lẫn \texttt{function} khác; dùng cho các tác vụ lái chân tín hiệu (\textit{Driver}) hoặc thu thập bus theo sườn clock (\textit{Monitor}). Lệnh \texttt{return;} được hỗ trợ trong \texttt{task} để thoát sớm nhưng \textbf{không đi kèm giá trị trả về}.
+\end{itemize}
+
+\begin{table}[H]
+\centering
+\small
+\caption{So sánh đặc điểm sử dụng giữa \texttt{function} và \texttt{task} trong SystemVerilog.}
+\label{tab:sv_task_vs_func}
+\setlength{\tabcolsep}{6pt}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{|p{4.0cm}|p{5.8cm}|p{6.2cm}|}
+\hline
+\textbf{Tiêu chí} & \textbf{\texttt{function}} & \textbf{\texttt{task}} \\ \hline
+\textbf{Thời gian mô phỏng} & Thực thi tức thời (\texttt{0} simulation time); cấm dùng \texttt{\#}, \texttt{@}, \texttt{wait}. & Có thể tiêu tốn thời gian mô phỏng (\texttt{\#}, \texttt{@}, \texttt{wait}). \\ \hline
+\textbf{Giá trị trả về} & Trả về 1 giá trị qua tên hàm / \texttt{return val;}, hoặc khai báo \texttt{function void}. & Không có giá trị trả về trực tiếp (chỉ dùng \texttt{return;} rỗng để thoát sớm). \\ \hline
+\textbf{Cổng đối số hỗ trợ} & \texttt{input} (mặc định), \texttt{output}, \texttt{inout}, \texttt{ref}. & \texttt{input} (mặc định), \texttt{output}, \texttt{inout}, \texttt{ref}. \\ \hline
+\textbf{Khả năng gọi chéo} & Chỉ gọi được các \texttt{function} khác. & Gọi được cả \texttt{task} và \texttt{function}. \\ \hline
+\end{tabular}
+\end{table}
+
+\begin{lstlisting}[caption={Sử dụng function, void function, void'() và task thoát sớm bằng return.}]
+function int square(input int x);
+    return x * x; // Multiple statements allowed without begin...end
+endfunction
+
+function void init_array(inout int arr[]);
+    foreach (arr[i]) arr[i] = i * 2;
+endfunction
+
+task drive_write(input bit [31:0] addr, input logic [31:0] data);
+    @(negedge clk);
+    if (bus_err) return; // Early exit from task (no return value)
+    addr_bus  = addr;
+    data_bus  = data;
+    write_bus = 1'b1;
+    @(posedge clk);
+    #5 write_bus = 1'b0;
+endtask
+
+initial begin
+    void'(square(4)); // Discard return value cleanly without compiler warning
+end
+\end{lstlisting}
+
+% -------------------------------------------------------------------------
+\subsection{Argument Passing \& Pass by Reference (\texttt{ref})}
+
+Các đối số truyền vào \texttt{task}/\texttt{function} tuân theo bốn cơ chế truyền dữ liệu (Hình~\ref{fig:sv_pass_by_ref}):
+\begin{enumerate}[leftmargin=1.5cm]
+    \item \textbf{\texttt{input} (mặc định):} Sao chép giá trị từ ngoài vào biến cục bộ lúc bắt đầu gọi hàm.
+    \item \textbf{\texttt{output}:} Sao chép giá trị từ biến cục bộ ra biến bên ngoài tại thời điểm kết thúc hàm.
+    \item \textbf{\texttt{inout}:} Sao chép giá trị vào lúc bắt đầu và sao chép ngược ra \textbf{chỉ khi chương trình con kết thúc} (\textit{copy-in / copy-out}). Trong suốt thời gian \texttt{task} đang chạy, biến cục bộ và biến gốc tách rời nhau nên thay đổi từ một phía không phản ánh tức thời sang phía kia (thậm chí khi thoát \texttt{task}, bản sao cục bộ sẽ ghi đè lại biến ngoài).
+    \item \textbf{\texttt{ref} (\textit{Pass by Reference}):} Truyền trực tiếp địa chỉ tham chiếu của biến gốc vào chương trình con thay vì sao chép dữ liệu. Nhờ dùng chung vùng nhớ, mọi sự thay đổi giá trị từ bên trong hay bên ngoài \texttt{task} đều \textbf{cập nhật tức thời ngay tại thời điểm thay đổi}, đồng thời giúp tối ưu hiệu năng khi truyền mảng/cấu trúc lớn (có thể dùng \texttt{const ref} để bảo vệ chỉ đọc). \textit{Lưu ý:} Chương trình con dùng \texttt{ref} trong \texttt{module} tĩnh cần khai báo \texttt{automatic}.
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    font=\sffamily\footnotesize,
+    vbox/.style={draw=black!85, thick, minimum width=0.82cm, minimum height=0.48cm},
+    chg/.style={draw=red!55!black, thick, fill=red!60!brown!80, text=white, font=\sffamily\scriptsize\bfseries, minimum height=0.52cm, inner xsep=4pt},
+    arr/.style={-{Stealth[length=2.0mm, width=1.5mm]}, line width=0.9pt, black!85}
+]
+    % ===== Left: Task pass by inout =====
+    \node[font=\sffamily\small\bfseries, text=bkblue] at (-4.0, 2.25) {Task pass by \texttt{inout}};
+    \draw[dashed, thick, bkblue!65] (-6.8, 0.90) -- (-1.1, 0.90);
+    \node[anchor=east, font=\scriptsize\itshape, text=black!70] at (-6.9, 1.48) {Caller};
+    \node[anchor=east, font=\scriptsize\itshape, text=black!70] at (-6.9, 0.25) {Task};
+
+    % Boxes Left (inout: 30ns and 40ns stay BLUE as in Slide 64)
+    \node[vbox, fill=bkblue!65] (io_in)  at (-6.1, 1.52) {};
+    \node[vbox, fill=bkblue!65] (io_t10) at (-5.1, 0.22) {};
+    \node[chg]                  (io_chg) at (-3.85, 1.52) {Value change};
+    \node[vbox, fill=bkblue!65] (io_t30) at (-2.75, 0.22) {};
+    \node[vbox, fill=bkblue!65] (io_out) at (-1.6, 1.52) {};
+
+    % Arrows Left
+    \draw[arr] (io_in.south) to[out=-80, in=110] (io_t10.north);
+    \draw[arr] (io_t10.east) -- (io_t30.west);
+    \draw[arr] (io_t30.east) to[out=20, in=-95] (io_out.south);
+
+    % Timeline Left
+    \draw[arr] (-6.6, -0.20) -- (-1.1, -0.20);
+    \foreach \x/\lbl in {-6.1/0ns, -5.1/10ns, -3.85/20ns, -2.75/30ns, -1.6/40ns} {
+        \node[font=\ttfamily\scriptsize] at (\x, -0.45) {\lbl};
+    }
+
+    % ===== Right: Task pass by ref =====
+    \node[font=\sffamily\small\bfseries, text=bkblue] at (4.1, 2.25) {Task pass by \texttt{ref}};
+    \draw[dashed, thick, bkblue!65] (1.3, 0.90) -- (7.0, 0.90);
+
+    % Boxes Right (ref: 20ns Value change updates 30ns and 40ns to RED immediately)
+    \node[vbox, fill=bkblue!65]       (rf_in)  at (2.0, 1.52) {};
+    \node[vbox, fill=bkblue!65]       (rf_t10) at (3.0, 0.22) {};
+    \node[chg]                        (rf_chg) at (4.25, 1.52) {Value change};
+    \node[vbox, fill=red!60!brown!80] (rf_t30) at (5.35, 0.22) {};
+    \node[vbox, fill=red!60!brown!80] (rf_out) at (6.5, 1.52) {};
+
+    % Arrows Right
+    \draw[arr] (rf_in.south) to[out=-80, in=110] (rf_t10.north);
+    \draw[arr] (rf_t10.east) -- (rf_t30.west);
+    \draw[arr, red!65!black] (rf_chg.south) to[out=-85, in=115] (rf_t30.north);
+    \draw[arr] (rf_t30.east) to[out=20, in=-95] (rf_out.south);
+
+    % Timeline Right
+    \draw[arr] (1.5, -0.20) -- (7.0, -0.20);
+    \foreach \x/\lbl in {2.0/0ns, 3.0/10ns, 4.25/20ns, 5.35/30ns, 6.5/40ns} {
+        \node[font=\ttfamily\scriptsize] at (\x, -0.45) {\lbl};
+    }
+\end{tikzpicture}
+\caption{So sánh cơ chế truyền bản sao \texttt{inout} và truyền tham chiếu \texttt{ref} theo thời gian mô phỏng.}
+\label{fig:sv_pass_by_ref}
+\end{figure}
+
+\begin{lstlisting}[caption={Truyền đối số tham chiếu (ref) và tham chiếu hằng (const ref).}]
+task automatic update_live(ref int count);
+    #10 count = 100; // Caller sees count == 100 immediately at t = 10ns
+    #10 count = 200; // Caller sees count == 200 immediately at t = 20ns
+endtask
+
+function automatic int calc_checksum(const ref byte payload[]);
+    return payload.sum(); // Zero-copy read-only access to large array
+endfunction
+\end{lstlisting}
+
+
+% =========================================================================
+\section{Packages}
+
+Trong các dự án kiểm chứng quy mô lớn, nhiều thành phần khác nhau (\texttt{module}, \texttt{interface}, \texttt{program}, \texttt{class}) thường cần dùng chung một tập hằng số cấu hình, kiểu dữ liệu tự định nghĩa (\texttt{typedef struct}, \texttt{typedef enum}) hoặc các hàm xử lý tiện ích. SystemVerilog cung cấp khối \textbf{\texttt{package}} tạo ra một không gian tên (\textit{namespace}) độc lập, tập trung để đóng gói và chia sẻ tài nguyên dùng chung một cách sạch sẽ (Hình~\ref{fig:sv_package}).
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    font=\sffamily\small,
+    pkg/.style={draw=bkblue, line width=1.1pt, fill=bkblue!8, rounded corners=3pt, minimum width=5.8cm, minimum height=1.65cm, align=center},
+    mod/.style={draw=red!65!black, line width=1.0pt, fill=white, rounded corners=2pt, minimum width=3.6cm, minimum height=0.92cm, align=center},
+    arr/.style={-{Stealth[length=2.3mm, width=1.6mm]}, line width=0.95pt, bkblue!85!black}
+]
+    \node[pkg] (p) at (0, 1.75) {
+        \textbf{\texttt{package data\_pkg;}}\\[2pt]
+        \scriptsize\ttfamily parameters, typedef struct/enum,\\[-1pt]
+        \scriptsize\ttfamily tasks, functions, classes, sequences
+    };
+    \node[anchor=east, font=\scriptsize\itshape, text=bkblue] at (-3.15, 1.75) {1. Compile first};
+
+    \node[mod] (m1) at (-4.6, -0.75) {\textbf{\texttt{module dut}}};
+    \node[mod] (m2) at (0.0,  -0.75) {\textbf{\texttt{interface bus\_if}}};
+    \node[mod] (m3) at (4.6,  -0.75) {\textbf{\texttt{module testbench}}};
+
+    % Bus split line at y = 0.55
+    \draw[line width=0.95pt, bkblue!85!black] (p.south) -- (0, 0.55);
+    \draw[arr] (0, 0.55) -| (m1.north);
+    \draw[arr] (0, 0.55) -- (m2.north);
+    \draw[arr] (0, 0.55) -| (m3.north);
+
+    % Non-overlapping labels right above each target module
+    \node[fill=white, inner sep=1.5pt, font=\ttfamily\scriptsize, text=black!85] at (-4.6, 0.05) {data\_pkg::item};
+    \node[fill=white, inner sep=1.5pt, font=\ttfamily\scriptsize, text=black!85] at (0.0,  0.05) {import data\_pkg::pkt\_t;};
+    \node[fill=white, inner sep=1.5pt, font=\ttfamily\scriptsize, text=black!85] at (4.6,  0.05) {import data\_pkg::*;};
+\end{tikzpicture}
+\caption{Cơ chế đóng gói và 3 phương thức truy xuất tài nguyên dùng chung qua \texttt{package}.}
+\label{fig:sv_package}
+\end{figure}
+
+\noindent\textbf{Nguyên tắc khai báo, biên dịch và truy xuất \texttt{package}:}
+\begin{itemize}[leftmargin=1.5cm]
+    \item \textbf{Nội dung lưu trữ:} Một \texttt{package ... endpackage} có thể chứa \texttt{parameter}/\texttt{localparam}, biến dữ liệu, kiểu tự định nghĩa (\texttt{typedef}, \texttt{struct}, \texttt{enum}), \texttt{task}, \texttt{function}, \texttt{class}, cũng như \texttt{sequence} và \texttt{property} (không chứa các khối phần cứng tĩnh như \texttt{assign} hay \texttt{always}).
+    \item \textbf{Thứ tự biên dịch (\textit{Compilation Order}):} File chứa \texttt{package} \textbf{bắt buộc phải được biên dịch trước} mọi \texttt{module}, \texttt{interface} hoặc \texttt{package} khác có tham chiếu tới nó.
+    \item \textbf{Ba phương thức truy xuất phần tử từ \texttt{package}:}
+    \begin{enumerate}[leftmargin=0.8cm]
+        \item \textbf{Toán tử phân giải phạm vi \texttt{::} (\textit{Scope Resolution}):} Viết trực tiếp \texttt{pkg\_name::item} tại nơi sử dụng mà không cần \texttt{import} — hữu ích khi hai package có phần tử trùng tên.
+        \item \textbf{Nhập đích danh (\textit{Explicit Import}):} Dùng câu lệnh \texttt{import math\_pkg::plus;} để đưa riêng hàm hoặc kiểu dữ liệu chỉ định vào phạm vi hiện tại.
+        \item \textbf{Nhập đại diện toàn bộ (\textit{Wildcard Import}):} Dùng \texttt{import math\_pkg::*;} để mở quyền truy cập tới toàn bộ định danh trong package. Thực tế, \textbf{\texttt{import pkg::*;}} là cách viết tiêu chuẩn trong hầu hết môi trường kiểm chứng SystemVerilog và UVM.
+    \end{enumerate}
+\end{itemize}
+
+\begin{lstlisting}[caption={Định nghĩa package dùng chung và import vào module testbench.}]
+// 1. Compiled FIRST: shared package containing types and helper functions
+package math_pkg;
+    typedef struct {
+        bit [2:0] pid;
+        bit [7:0] data;
+    } packet_st;
+
+    function int plus(int a, int b);
+        return a + b;
+    endfunction
+
+    function int minus(int a, int b);
+        return a - b;
+    endfunction
+endpackage : math_pkg
+
+// 2. Compiled AFTER math_pkg: testbench imports all definitions via wildcard (*)
+module testbench;
+    import math_pkg::*; // Equivalent here to importing packet_st, plus, minus
+
+    initial begin
+        packet_st pkt = '{pid: 3'd2, data: 8'h22};
+        $display("PID=%0d, Sum=%0d, Diff=%0d",
+                 pkt.pid, plus(10, 5), minus(10, 5));
+    end
+endmodule
+\end{lstlisting}
+
+
+% =========================================================================
+\section{Classes (OOP Fundamentals)}
+
+Lập trình hướng đối tượng (\textit{Object-Oriented Programming -- OOP}) với cấu trúc \textbf{\texttt{class}} là nền tảng cốt lõi để xây dựng các thành phần động ở tầng \textit{Transaction level} (như gói dữ liệu \texttt{Packet}, \texttt{Stimulus}, \texttt{Driver}, \texttt{Monitor}, \texttt{Scoreboard}). Khác với \texttt{module} tĩnh được khởi tạo cố định lúc biên dịch, các đối tượng của \texttt{class} được cấp phát và thu hồi linh hoạt ngay trong quá trình mô phỏng chạy (\textit{run-time}).
+
+% -------------------------------------------------------------------------
+\subsection{Class Definition, Handle, Object \& Constructor (\texttt{new})}
+
+Một \textbf{\texttt{class}} đóng gói chung dữ liệu thành viên (\textbf{class properties}) và các chương trình con \texttt{function}/\texttt{task} thao tác trên dữ liệu đó (\textbf{methods}). Quá trình khởi tạo và sử dụng một thực thể lớp (\textbf{object}) gồm hai bước tách biệt (Hình~\ref{fig:sv_handle_object}):
+\begin{enumerate}[leftmargin=1.5cm]
+    \item \textbf{Khai báo biến tham chiếu (\textit{Object Handle}):} Câu lệnh \texttt{Packet pkt;} chỉ mới tạo ra một con trỏ tham chiếu mang giá trị mặc định là \textbf{\texttt{null}} (chưa cấp phát vùng nhớ đối tượng; truy xuất \texttt{pkt.addr} lúc này sẽ gây lỗi \textit{Null pointer dereference}).
+    \item \textbf{Cấp phát đối tượng qua hàm tạo \texttt{new()} (\textit{Class Constructor}):} Gọi \texttt{pkt = new(...);} để cấp phát vùng nhớ cho \textit{object}, khởi tạo giá trị các thuộc tính và gán địa chỉ đối tượng đó cho handle \texttt{pkt}. Sau bước này, các thuộc tính và phương thức được truy cập qua dấu chấm (\texttt{pkt.addr}, \texttt{pkt.display()}).
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    font=\sffamily\footnotesize,
+    hdl/.style={draw=bkblue!90!black, thick, fill=green!12!yellow!18, minimum width=1.6cm, minimum height=0.72cm, align=center},
+    obj/.style={draw=red!55!black, thick, fill=orange!16, minimum width=2.7cm, minimum height=1.35cm, align=center, rounded corners=1.5pt},
+    prop/.style={draw=red!55!black, fill=orange!38, text=black, font=\ttfamily\scriptsize, minimum width=2.2cm, minimum height=0.42cm},
+    arr/.style={-{Stealth[length=2.2mm, width=1.6mm]}, line width=1.0pt, black!85}
+]
+    % Step 1: Handle only
+    \node[font=\sffamily\small\bfseries, text=bkblue] at (-4.3, 1.35) {1. Declare Handle (\texttt{Packet pkt;})};
+    \node[anchor=south, font=\ttfamily\footnotesize] at (-5.2, 0.42) {pkt};
+    \node[hdl] (h1) at (-5.2, 0.0) {\texttt{null}};
+    \node[anchor=west, font=\scriptsize\itshape, text=black!75, align=left] at (-4.1, 0.0) {No memory allocated\\(Handle value is \texttt{null})};
+
+    \draw[dashed, gray!70, thick] (-0.5, -0.85) -- (-0.5, 1.65);
+
+    % Step 2: Construct Object
+    \node[font=\sffamily\small\bfseries, text=bkblue] at (3.7, 1.35) {2. Call Constructor (\texttt{pkt = new(8'hab);})};
+    \node[anchor=south, font=\ttfamily\footnotesize] at (0.8, 0.42) {pkt};
+    \node[hdl] (h2) at (0.8, 0.0) {};
+
+    \node[obj] (o2) at (4.3, 0.0) {};
+    \node[prop] at (4.3, 0.30) {command = 4'hA};
+    \node[prop] at (4.3, -0.28) {address = 8'hAB};
+    \node[anchor=north, font=\scriptsize\itshape, text=black!75] at (4.3, -0.72) {Allocated \texttt{Packet} object in memory};
+
+    \draw[arr] (h2.east) -- (o2.west);
+\end{tikzpicture}
+\caption{Hai bước khởi tạo đối tượng trong SystemVerilog: khai báo \textit{Handle} và cấp phát \textit{Object} bằng \texttt{new()}.}
+\label{fig:sv_handle_object}
+\end{figure}
+
+\noindent\textbf{Các quy tắc quan trọng của \texttt{new()}, từ khóa \texttt{this} và thu hồi bộ nhớ:}
+\begin{itemize}[leftmargin=1.5cm]
+    \item \textbf{Đặc điểm của hàm tạo \texttt{function new()}:} Không khai báo kiểu trả về (kể cả \texttt{void}); mỗi lớp chỉ có tối đa một hàm \texttt{new()} (nếu không viết, trình biên dịch tự sinh hàm \texttt{new()} rỗng mặc định) và có thể nhận đối số để tùy biến giá trị thuộc tính ngay lúc tạo đối tượng.
+    \item \textbf{Từ khóa \texttt{this}:} Tham chiếu tường minh tới chính đối tượng hiện tại đang gọi phương thức, thường dùng để phân biệt biến thành viên của lớp với đối số hàm trùng tên (ví dụ: \texttt{this.addr = addr;}).
+    \item \textbf{Tự động dọn rác (\textit{Automatic Garbage Collection}):} SystemVerilog không cần lệnh hủy thủ công như \texttt{delete}/\texttt{free}. Khi một handle được trỏ sang đối tượng mới (\texttt{pkt = new(8'h01);}) hoặc gán về \texttt{pkt = null;}, mọi đối tượng cũ không còn bất kỳ handle nào tham chiếu tới sẽ được bộ mô phỏng tự động giải phóng bộ nhớ.
+\end{itemize}
+
+\begin{lstlisting}[caption={Định nghĩa class, hàm tạo new() có đối số, từ khóa this và truy xuất qua handle.}]
+class Packet;
+    bit [3:0] command; // Class properties
+    bit [7:0] addr;
+
+    function new(input bit [7:0] addr = 8'h00); // Constructor (no return type)
+        this.command = 4'hA;
+        this.addr    = addr; // 'this.addr' disambiguates property from argument
+    endfunction
+
+    function void display(); // Class method
+        $display("cmd=%0h, addr=%0h", command, addr);
+    endfunction
+endclass
+
+module testbench;
+    Packet pkt; // Handle initialized to null
+    initial begin
+        pkt = new(8'hAB); // Allocate object 1 (addr = 8'hAB)
+        pkt.display();
+        pkt = new(8'h01); // Allocate object 2; object 1 is garbage-collected
+        pkt = null;       // Object 2 is also reclaimed automatically
+    end
+endmodule
+\end{lstlisting}
+
+% -------------------------------------------------------------------------
+\subsection{Handle Assignment, Shallow Copy \& Deep Copy}
+
+Khi làm việc với các đối tượng giao dịch (ví dụ nhân bản gói tin trước khi đẩy vào \texttt{mailbox} từ \textit{Stimulus} xuống \textit{Driver} để tránh bị vòng lặp kế tiếp ghi đè), cần phân biệt chặt chẽ ba phép gán/sao chép đối tượng (Hình~\ref{fig:sv_copy_modes}):
+
+\begin{enumerate}[leftmargin=1.5cm]
+    \item \textbf{Handle Assignment (\texttt{pkt2 = pkt1;}):} \textbf{Không tạo đối tượng mới} mà chỉ sao chép địa chỉ tham chiếu. Cả hai handle \texttt{pkt1} và \texttt{pkt2} cùng trỏ chung vào một đối tượng duy nhất (thay đổi \texttt{pkt2.addr} sẽ làm đổi luôn \texttt{pkt1.addr}).
+    \item \textbf{Shallow Copy (\texttt{pkt2 = new pkt1;}):} Cấp phát một đối tượng \texttt{Packet} mới ở mức ngoài cùng và sao chép toàn bộ biến thành viên của \texttt{pkt1} sang \texttt{pkt2}. \textbf{Cảnh báo với đối tượng lồng nhau (\textit{Nested Object}):} Nếu bên trong \texttt{Packet} chứa handle của một lớp con (như \texttt{ID id;}), phép \texttt{new pkt1} chỉ chép địa chỉ của handle \texttt{id} chứ không nhân bản đối tượng \texttt{ID}; do đó \texttt{pkt1.id} và \texttt{pkt2.id} vẫn trỏ chung vào một đối tượng con.
+    \item \textbf{Deep Copy (\texttt{pkt2 = pkt1.copy();}):} Người dùng tự định nghĩa phương thức \texttt{copy()} để cấp phát mới cả đối tượng cha lẫn đệ quy toàn bộ các đối tượng con lồng bên trong (\texttt{new\_pkt.id = new this.id;}), đảm bảo bản sao hoàn toàn độc lập với bản gốc.
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    font=\sffamily\scriptsize,
+    hdl/.style={draw=bkblue!90!black, thick, fill=green!12!yellow!18, minimum width=0.95cm, minimum height=0.44cm},
+    obj/.style={draw=red!55!black, thick, fill=orange!15, minimum width=1.95cm, minimum height=1.22cm, rounded corners=1.2pt},
+    prop/.style={draw=red!55!black, fill=orange!38, text=black, font=\ttfamily\tiny, minimum width=1.65cm, minimum height=0.32cm},
+    nhdl/.style={draw=bkblue!85!black, fill=green!10!yellow!15, font=\ttfamily\tiny, minimum width=1.65cm, minimum height=0.32cm},
+    nobj/.style={draw=red!55!black, thick, fill=orange!18, minimum width=1.05cm, minimum height=0.58cm, rounded corners=1.2pt},
+    nprop/.style={draw=red!55!black, fill=orange!42, text=black, font=\ttfamily\tiny, minimum width=0.80cm, minimum height=0.30cm},
+    arr/.style={-{Stealth[length=1.8mm, width=1.3mm]}, line width=0.85pt, black!85}
+]
+    % ===== (a) Handle Assignment =====
+    \node[font=\sffamily\footnotesize\bfseries, text=bkblue] at (-5.8, 2.05) {(a) Handle Copy};
+    \node[font=\ttfamily\scriptsize, text=black!80] at (-5.8, 1.68) {pkt2 = pkt1;};
+
+    \node[anchor=south, font=\ttfamily\scriptsize] at (-7.25, 0.95) {pkt1};
+    \node[hdl] (a_h1) at (-7.25, 0.72) {};
+    \node[anchor=south, font=\ttfamily\scriptsize] at (-7.25, -0.35) {pkt2};
+    \node[hdl] (a_h2) at (-7.25, -0.58) {};
+
+    \node[obj]  (a_o1) at (-5.1, 0.08) {};
+    \node[prop]        at (-5.1, 0.42) {addr = 8'hFA};
+    \node[nhdl] (a_id) at (-5.1, -0.25) {id (handle)};
+
+    \draw[arr] (a_h1.east) to[out=0, in=155] (a_o1.west);
+    \draw[arr] (a_h2.east) to[out=0, in=-155] (a_o1.west);
+    \node[font=\scriptsize\itshape, text=red!65!black] at (-5.8, -1.32) {Same top-level object};
+
+    \draw[dashed, gray!65] (-3.75, -1.55) -- (-3.75, 2.25);
+
+    % ===== (b) Shallow Copy =====
+    \node[font=\sffamily\footnotesize\bfseries, text=bkblue] at (-0.35, 2.05) {(b) Shallow Copy};
+    \node[font=\ttfamily\scriptsize, text=black!80] at (-0.35, 1.68) {pkt2 = new pkt1;};
+
+    \node[anchor=south, font=\ttfamily\scriptsize] at (-2.95, 1.05) {pkt1};
+    \node[hdl] (b_h1) at (-2.95, 0.82) {};
+    \node[obj]  (b_o1) at (-1.05, 0.82) {};
+    \node[prop]        at (-1.05, 1.12) {addr = 8'hFA};
+    \node[nhdl] (b_id1) at (-1.05, 0.50) {id (handle)};
+
+    \node[anchor=south, font=\ttfamily\scriptsize] at (-2.95, -0.45) {pkt2};
+    \node[hdl] (b_h2) at (-2.95, -0.68) {};
+    \node[obj]  (b_o2) at (-1.05, -0.68) {};
+    \node[prop]        at (-1.05, -0.38) {addr = 8'hFA};
+    \node[nhdl] (b_id2) at (-1.05, -1.00) {id (handle)};
+
+    \node[nobj]  (b_no) at (1.35, 0.05) {};
+    \node[nprop]        at (1.35, 0.05) {j = 1};
+
+    \draw[arr] (b_h1.east) -- (b_o1.west);
+    \draw[arr] (b_h2.east) -- (b_o2.west);
+    \draw[arr, red!70!black] (b_id1.east) to[out=0, in=145] (b_no.west);
+    \draw[arr, red!70!black] (b_id2.east) to[out=0, in=-145] (b_no.west);
+    \node[font=\scriptsize\itshape, text=red!65!black] at (-0.35, -1.52) {Nested object \texttt{id} still shared!};
+
+    \draw[dashed, gray!65] (2.25, -1.55) -- (2.25, 2.25);
+
+    % ===== (c) Deep Copy =====
+    \node[font=\sffamily\footnotesize\bfseries, text=bkblue] at (5.35, 2.05) {(c) Deep Copy};
+    \node[font=\ttfamily\scriptsize, text=black!80] at (5.35, 1.68) {pkt2 = pkt1.copy();};
+
+    \node[anchor=south, font=\ttfamily\scriptsize] at (3.05, 1.05) {pkt1};
+    \node[hdl] (c_h1) at (3.05, 0.82) {};
+    \node[obj]  (c_o1) at (4.95, 0.82) {};
+    \node[prop]        at (4.95, 1.12) {addr = 8'hFA};
+    \node[nhdl] (c_id1) at (4.95, 0.50) {id (handle)};
+    \node[nobj]  (c_no1) at (7.15, 0.50) {};
+    \node[nprop]         at (7.15, 0.50) {j = 1};
+
+    \node[anchor=south, font=\ttfamily\scriptsize] at (3.05, -0.45) {pkt2};
+    \node[hdl] (c_h2) at (3.05, -0.68) {};
+    \node[obj]  (c_o2) at (4.95, -0.68) {};
+    \node[prop]        at (4.95, -0.38) {addr = 8'hFA};
+    \node[nhdl] (c_id2) at (4.95, -1.00) {id (handle)};
+    \node[nobj]  (c_no2) at (7.15, -1.00) {};
+    \node[nprop]         at (7.15, -1.00) {j = 1};
+
+    \draw[arr] (c_h1.east) -- (c_o1.west);
+    \draw[arr] (c_h2.east) -- (c_o2.west);
+    \draw[arr, green!45!black] (c_id1.east) -- (c_no1.west);
+    \draw[arr, green!45!black] (c_id2.east) -- (c_no2.west);
+    \node[font=\scriptsize\itshape, text=green!45!black] at (5.35, -1.52) {Completely independent objects};
+\end{tikzpicture}
+\caption{Đối chiếu vùng nhớ đối tượng giữa (a) \textit{Handle Copy}, (b) \textit{Shallow Copy} và (c) \textit{Deep Copy}.}
+\label{fig:sv_copy_modes}
+\end{figure}
+
+\begin{lstlisting}[caption={Hiện thực phương thức Deep Copy cho lớp chứa đối tượng lồng nhau (Nested Object).}]
+class ID;
+    int j = 1;
+endclass
+
+class Packet;
+    bit [3:0] command = 4'hA;
+    bit [7:0] addr;
+    ID        id; // Nested object handle
+
+    function new(bit [7:0] addr = 8'h00);
+        this.addr = addr;
+        this.id   = new(); // Allocate nested ID object
+    endfunction
+
+    // Custom Deep Copy method: duplicates both Packet and nested ID object
+    function Packet copy();
+        Packet new_pkt  = new(this.addr);
+        new_pkt.command = this.command;
+        new_pkt.id      = new this.id; // Duplicate nested ID instance
+        return new_pkt;
+    endfunction
+endclass
+
+module testbench;
+    Packet p1, p_shallow, p_deep;
+    initial begin
+        p1        = new(8'hFA);
+        p_shallow = new p1;    // Shallow copy: nested id handle is shared!
+        p_deep    = p1.copy(); // Deep copy:    nested id object is duplicated
+        p1.id.j   = 99;
+        $display("shallow=%0d, deep=%0d", p_shallow.id.j, p_deep.id.j); // 99, 1
+    end
+endmodule
+\end{lstlisting}
+
+% =========================================================================
+% 1.10 INTERFACES AND VIRTUAL INTERFACES
+% =========================================================================
+\section{Interfaces and Virtual Interfaces}
+
+\subsection{Interface Bundle, Signal Types (\texttt{logic}) \& Modports}
+Trong SystemVerilog, cấu trúc \texttt{interface ... endinterface} được thiết kế chuyên biệt để đóng gói (\textit{encapsulate}) toàn bộ nhóm tín hiệu giao tiếp liên quan giữa các khối phần cứng và Testbench vào một thực thể có tên duy nhất. Thay vì khai báo lặp lại hàng chục đường tín hiệu rời rạc trên danh sách cổng của từng \texttt{module}, kỹ sư chỉ cần định nghĩa giao thức một lần trong \texttt{interface} và truyền thực thể đó qua các khối kết nối, giúp mã nguồn gọn gàng, dễ bảo trì và tránh sai sót đấu nối.
+
+Khi xây dựng \texttt{interface} cho môi trường kiểm chứng, cần tuân thủ hai quy tắc cốt lõi về kiểu tín hiệu và phân quyền chiều dữ liệu:
+\begin{itemize}
+    \item \textbf{Sử dụng kiểu \texttt{logic} trong \texttt{interface}:} Hầu hết mọi tín hiệu bên trong \texttt{interface} đều được khai báo bằng kiểu \texttt{logic} (ngoại trừ các đường bus hai chiều \texttt{inout} bắt buộc dùng kiểu mạng \texttt{wire}). Kiểu \texttt{logic} tương thích mượt mà với cơ chế lái tín hiệu tuần tự qua \texttt{virtual interface} trong Testbench hướng đối tượng (SV/UVM), xóa bỏ sự nhầm lẫn giữa \texttt{wire} và \texttt{reg}, đồng thời giúp trình biên dịch tự động phát hiện lỗi xung đột đa nguồn lái (\textit{multiple drivers}).
+    \item \textbf{Định hướng tín hiệu với \texttt{modport} (\textit{Module Port}):} Cấu trúc \texttt{modport} đặt bên trong \texttt{interface} dùng để quy định rõ chiều tín hiệu (\texttt{input}, \texttt{output}, \texttt{inout}) theo góc nhìn riêng của từng thành phần tham gia giao tiếp (chẳng hạn góc nhìn \texttt{master} so với \texttt{slave}), giúp kiểm soát chặt chẽ vai trò truy cập bus ngay từ bước biên dịch.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    >=Stealth,
+    blk/.style={draw=bkblue, thick, rounded corners=3pt, fill=bkblue!12, minimum width=2.8cm, minimum height=1.45cm, align=center, font=\sffamily\small\bfseries, text=bkblue},
+    rtl/.style={draw=black!65, thick, rounded corners=3pt, fill=gray!16, minimum width=2.8cm, minimum height=1.45cm, align=center, font=\sffamily\small\bfseries, text=black!85},
+    mon/.style={draw=bkblue!80, thick, rounded corners=3pt, fill=cyan!10, minimum width=2.8cm, minimum height=1.15cm, align=center, font=\sffamily\small\bfseries, text=bkblue},
+    ifbox/.style={draw=orange!75!black, very thick, rounded corners=3pt, fill=yellow!16, minimum width=3.35cm, minimum height=3.35cm, align=center},
+    mp/.style={circle, draw=red!70!black, thick, fill=orange!38, inner sep=2.2pt},
+    busarr/.style={<->, ultra thick, draw=bkblue, line width=2.2pt}
+]
+    % Left: CPU Master
+    \node[blk] (cpu) at (-5.6, 0.85) {CPU\\{\footnotesize\normalfont\sffamily (Master Model)}};
+
+    % Bottom-Left: Monitor (placed cleanly below interface south edge)
+    \node[mon] (mon) at (-5.6, -1.85) {Monitor\\{\footnotesize\normalfont\sffamily (Passive Model)}};
+
+    % Center: Interface bundle (south edge at 0.35 - 1.675 = -1.325)
+    \node[ifbox] (sb) at (0, 0.35) {};
+    \node[font=\ttfamily\small\bfseries, text=orange!65!black] at (0, 1.68) {simple\_bus};
+    \node[font=\sffamily\scriptsize, text=black!75] at (0, 1.32) {(interface)};
+    \node[font=\ttfamily\scriptsize, align=left, text=black!85] at (0, 0.05) {
+        logic clk, rst\_n;\\
+        logic [7:0] addr;\\
+        logic [7:0] wr\_data;\\
+        logic [7:0] rd\_data;\\
+        logic read\_en;\\
+        logic write\_en;
+    };
+
+    % Right: Memory Slave RTL
+    \node[rtl] (mem) at (5.6, 0.85) {MEMORY\\{\footnotesize\normalfont\sffamily (Slave RTL / DUT)}};
+
+    % Modport pins on interface boundary (x = +/- 1.675)
+    \node[mp] (mp_m) at (-1.675, 0.85) {};
+    \node[anchor=south east, font=\ttfamily\scriptsize\bfseries, text=red!70!black] at (-1.75, 0.95) {master};
+
+    \node[mp] (mp_s) at (1.675, 0.85) {};
+    \node[anchor=south west, font=\ttfamily\scriptsize\bfseries, text=red!70!black] at (1.75, 0.95) {slave};
+
+    % Connections
+    \draw[busarr] (cpu.east) -- (mp_m.west);
+    \draw[busarr] (mp_s.east) -- (mem.west);
+    \draw[<-, very thick, draw=bkblue!80] (mon.east) -| (sb.south);
+    \node[anchor=north, font=\scriptsize\itshape, text=bkblue!85] at (-2.1, -1.92) {Observe bundle signals};
+\end{tikzpicture}
+\caption{Đóng gói nhóm tín hiệu bằng \texttt{interface} (\texttt{simple\_bus}) kết hợp định hướng vai trò qua \texttt{modport} (\texttt{master}/\texttt{slave}) và nhánh quan sát cho \texttt{Monitor}.}
+\label{fig:sv_interface_modport}
+\end{figure}
+
+\begin{lstlisting}[caption={Định nghĩa \texttt{interface} sử dụng kiểu \texttt{logic}, khai báo \texttt{modport} và kết nối trong \texttt{testbench}.}]
+interface simple_bus (input logic clk, input logic rst_n);
+    logic [7:0] addr;
+    logic [7:0] wr_data;
+    logic [7:0] rd_data;
+    logic       read_en, write_en;
+
+    // Define signal directions from Master perspective
+    modport master (
+        input  clk, rst_n, rd_data,
+        output addr, wr_data, read_en, write_en
+    );
+
+    // Define signal directions from Slave (DUT) perspective
+    modport slave (
+        input  clk, rst_n, addr, wr_data, read_en, write_en,
+        output rd_data
+    );
+endinterface
+
+module monitor_mdl (simple_bus bus); // Receive interface bundle directly
+    always @(posedge bus.clk)
+        if (bus.write_en)
+            $display("[%0t] wr addr=0x%02h data=0x%02h", $time, bus.addr, bus.wr_data);
+endmodule
+
+module testbench;
+    logic clk = 0, rst_n = 0;
+    always #5 clk = ~clk;
+
+    simple_bus sb_if (.clk(clk), .rst_n(rst_n)); // Physical interface
+
+    // Connect RTL ports via slave modport
+    memory_rtl u_mem (
+        .clk      (sb_if.slave.clk),
+        .rst_n    (sb_if.slave.rst_n),
+        .addr     (sb_if.slave.addr),
+        .wr_data  (sb_if.slave.wr_data),
+        .rd_data  (sb_if.slave.rd_data),
+        .read_en  (sb_if.slave.read_en),
+        .write_en (sb_if.slave.write_en)
+    );
+
+    monitor_mdl u_mon (sb_if); // Clean 1-argument connection
+endmodule
+\end{lstlisting}
+
+\subsection{Virtual Interface: Bridging Dynamic Classes and Static DUT}
+Trong kiến trúc Testbench hướng đối tượng hiện đại, lý do cốt lõi bắt buộc phải sử dụng \textbf{\texttt{virtual interface}} xuất phát từ sự khác biệt về bản chất vòng đời giữa phần cứng và đối tượng phần mềm:
+\begin{itemize}
+    \item \textbf{Thành phần tĩnh (\textit{Static Components}):} Thiết kế \texttt{DUT} (\texttt{module}) và thực thể \texttt{interface} vật lý mang tính tĩnh — chúng được cấp phát cố định ngay tại thời điểm biên dịch và hợp nhất cấu trúc (\textit{compile / elaboration time}).
+    \item \textbf{Thành phần động (\textit{Dynamic Objects}):} Các khối kiểm chứng viết bằng \texttt{class} (\texttt{Driver}, \texttt{Monitor}) mang tính động — chúng chỉ được khởi tạo thành đối tượng trong bộ nhớ tại thời điểm chạy mô phỏng (\textit{simulation run-time}) thông qua \texttt{new()}.
+\end{itemize}
+
+SystemVerilog không cho phép chứa trực tiếp một thực thể \texttt{interface} tĩnh bên trong một \texttt{class} động. Để giải quyết rào cản này, từ khóa \texttt{virtual} cho phép khai báo một biến tham chiếu (\textit{handle / pointer}) kiểu \texttt{virtual <interface\_type> <vif\_name>;} làm thuộc tính bên trong \texttt{class}. Thông qua \texttt{virtual interface}, các đối tượng \texttt{Driver} và \texttt{Monitor} hoàn toàn tách biệt khỏi đường dây phần cứng cụ thể nhưng vẫn có thể lái (\textit{drive}) và lấy mẫu (\textit{sample}) trực tiếp các tín hiệu \texttt{logic} của \texttt{DUT} ngay trong lúc chạy mô phỏng.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    >=Stealth,
+    tbbox/.style={draw=bkblue, thick, rounded corners=4pt, fill=bkblue!3},
+    oop/.style={draw=red!65!black, thick, rounded corners=2.5pt, fill=white, minimum width=2.55cm, minimum height=1.05cm, align=center, font=\sffamily\small\bfseries, text=black!85},
+    mbx/.style={draw=bkblue, thick, fill=bkblue!16, minimum width=1.55cm, minimum height=0.52cm, align=center, font=\ttfamily\scriptsize\bfseries, text=bkblue},
+    vif/.style={draw=black!75, thick, fill=yellow!32, minimum width=1.08cm, minimum height=0.38cm, align=center, font=\sffamily\tiny\bfseries, text=black},
+    ifblk/.style={draw=orange!75!black, very thick, rounded corners=2.5pt, fill=yellow!16, minimum width=1.55cm, minimum height=3.15cm, align=center},
+    dutblk/.style={draw=black!70, thick, rounded corners=2.5pt, fill=gray!20, minimum width=2.2cm, minimum height=2.95cm, align=center, font=\sffamily\normalsize\bfseries, text=black!85},
+    arr/.style={->, thick, draw=black!80}
+]
+    % Outer testbench box
+    \draw[tbbox] (-7.9, -2.55) rectangle (7.8, 2.65);
+    \node[anchor=north west, font=\ttfamily\small\bfseries, text=bkblue] at (-7.72, 2.55) {module testbench (Static Top)};
+
+    % Dynamic OOP region background
+    \draw[dashed, draw=red!55!black, rounded corners=3pt, fill=red!3] (-7.6, -2.30) rectangle (1.35, 2.02);
+    \node[anchor=north west, font=\sffamily\scriptsize\bfseries, text=red!65!black] at (-7.45, 1.96) {Dynamic OOP Objects (Run-time: class)};
+
+    % Static Hardware region background
+    \draw[dashed, draw=bkblue!55, rounded corners=3pt, fill=white] (1.95, -2.30) rectangle (7.52, 2.02);
+    \node[anchor=north west, font=\sffamily\scriptsize\bfseries, text=bkblue] at (2.10, 1.96) {Static Components (Elaboration Time)};
+
+    % Left column OOP Components
+    \node[oop] (scb)  at (-6.15,  0.95) {Scoreboard};
+    \node[mbx] (s2s)  at (-6.15, -0.15) {s2s\_mb};
+    \node[oop] (stim) at (-6.15, -1.25) {Stimulus\\{\scriptsize\normalfont\sffamily (Generator)}};
+
+    % Horizontal mailboxes
+    \node[mbx] (m2s) at (-3.30,  0.95) {m2s\_mb};
+    \node[mbx] (s2d) at (-3.30, -1.25) {s2d\_mb};
+
+    % Monitor & Driver with raised labels so VIR IF has clean bottom-right corner
+    \node[oop] (mon) at (-0.35,  0.95) {};
+    \node[font=\sffamily\small\bfseries, text=black!85] at (-0.35, 1.15) {Monitor {\scriptsize\normalfont\sffamily (OOP)}};
+    \node[vif, anchor=south east] (mon_vif) at (mon.south east) {VIR IF};
+
+    \node[oop] (drv) at (-0.35, -1.25) {};
+    \node[font=\sffamily\small\bfseries, text=black!85] at (-0.35, -1.05) {Driver {\scriptsize\normalfont\sffamily (OOP)}};
+    \node[vif, anchor=south east] (drv_vif) at (drv.south east) {VIR IF};
+
+    % Mailbox arrows
+    \draw[arr] (stim.north) -- (s2s.south);
+    \draw[arr] (s2s.north) -- (scb.south);
+    \draw[arr] (stim.east) -- (s2d.west);
+    \draw[arr] (s2d.east) -- (drv.west);
+    \draw[arr] (mon.west) -- (m2s.east);
+    \draw[arr] (m2s.west) -- (scb.east);
+
+    % Physical Interface & DUT (top at -0.25 + 1.575 = 1.325, well below 1.96 header)
+    \node[ifblk] (pif) at (3.25, -0.25) {};
+    \node[rotate=-90, font=\ttfamily\small\bfseries, text=orange!65!black] at (3.25, -0.25) {interface (logic)};
+
+    \node[dutblk] (dut) at (6.15, -0.25) {DUT\\{\scriptsize\normalfont\sffamily (RTL Module)}};
+
+    % Virtual interface pointer curves
+    \draw[<-, very thick, draw=orange!80!black] (mon_vif.east) to[out=0, in=165] ([yshift=0.60cm]pif.west);
+    \draw[->, very thick, draw=orange!80!black] (drv_vif.east) to[out=0, in=195] ([yshift=-0.60cm]pif.west);
+
+    % Pin-level bus between interface and DUT
+    \draw[<->, ultra thick, draw=bkblue, line width=2.4pt] (pif.east) -- (dut.west);
+
+    % Callout note placed cleanly in empty space between VIR IF and interface
+    \node[draw=orange!75!black, rounded corners=2pt, fill=yellow!10, font=\ttfamily\scriptsize, inner sep=2.2pt, text=black!85] at (1.55, -2.02) {vif.data\_in <= 8'h10;};
+\end{tikzpicture}
+\caption{Cầu nối \texttt{virtual interface} liên kết vùng đối tượng OOP động (\texttt{Driver}, \texttt{Monitor}) với thực thể \texttt{interface} tĩnh và \texttt{DUT}.}
+\label{fig:sv_virtual_interface}
+\end{figure}
+
+Quy trình chuẩn gồm \textbf{6 bước} để thiết lập và kết nối \texttt{virtual interface} trong SystemVerilog:
+\begin{enumerate}
+    \item \textbf{Bước 1:} Khai báo cấu trúc \texttt{interface} chứa các biến tín hiệu (\texttt{logic}) tương ứng với cổng của \texttt{DUT}.
+    \item \textbf{Bước 2:} Trong \texttt{module testbench}, khởi tạo thực thể \texttt{interface} vật lý và đấu nối vào các cổng của \texttt{DUT}.
+    \item \textbf{Bước 3:} Bên trong \texttt{class} (\texttt{Driver} / \texttt{Monitor}), khai báo thuộc tính giao tiếp ảo bằng cú pháp \texttt{virtual <interface\_name> <vif\_name>;}.
+    \item \textbf{Bước 4:} Khai báo tham số kiểu \texttt{virtual interface} trong danh sách đối số của hàm khởi tạo \texttt{function new(...)}.
+    \item \textbf{Bước 5:} Bên trong thân hàm \texttt{new()}, gán thuộc tính \texttt{virtual interface} của lớp trỏ tới đối số vừa truyền vào (\texttt{this.dut\_vif = dut\_vif;}).
+    \item \textbf{Bước 6:} Tại \texttt{testbench}, khởi tạo đối tượng \texttt{class} bằng \texttt{new()} và truyền tên thực thể \texttt{interface} vật lý vào đối số.
+\end{enumerate}
+
+\begin{lstlisting}[caption={Quy trình 6 bước kết nối \texttt{virtual interface} giữa lớp \texttt{Driver} động và \texttt{DUT} tĩnh.}]
+// [Step 1] Create an interface with logic variables mapped to DUT ports
+interface dut_if (input logic clk);
+    logic       rst_n;
+    logic       valid;
+    logic [7:0] data_in;
+    logic       txd;
+endinterface
+
+class Packet;
+    bit [7:0] payload;
+endclass
+
+class Driver;
+    mailbox #(Packet) s2d_mb;
+    virtual dut_if    dut_vif; // [Step 3] Declare virtual interface handle
+
+    // [Step 4] Pass virtual interface as constructor argument
+    function new(virtual dut_if dut_vif, mailbox #(Packet) mbx);
+        this.dut_vif = dut_vif; // [Step 5] Bind class handle to argument
+        this.s2d_mb  = mbx;
+    endfunction
+
+    task run();
+        Packet pkt;
+        forever begin
+            s2d_mb.get(pkt);
+            @(posedge dut_vif.clk);
+            dut_vif.valid   <= 1'b1;        // Drive signals via virtual handle
+            dut_vif.data_in <= pkt.payload;
+            @(posedge dut_vif.clk);
+            dut_vif.valid   <= 1'b0;
+        end
+    endtask
+endclass
+
+module testbench;
+    logic clk = 0;
+    always #5 clk = ~clk;
+
+    // [Step 2] Instantiate physical interface and connect to DUT ports
+    dut_if d_if (clk);
+    serial_dut u_dut (
+        .clk     (d_if.clk),
+        .rst_n   (d_if.rst_n),
+        .valid   (d_if.valid),
+        .data_in (d_if.data_in),
+        .txd     (d_if.txd)
+    );
+
+    mailbox #(Packet) mbx = new();
+    Driver            drv;
+
+    initial begin
+        // [Step 6] Construct class object and pass physical interface d_if
+        drv = new(d_if, mbx);
+        fork
+            drv.run();
+        join_none
+    end
+endmodule
+\end{lstlisting}
+
+% =========================================================================
+% 1.11 INHERITANCE AND CLASS QUALIFIERS
+% =========================================================================
+\section{Inheritance and Class Qualifiers}
+
+\subsection{Derived Classes (\texttt{extends}), Member Overriding \& \texttt{super}}
+Kế thừa (\textit{Inheritance}) là trụ cột của lập trình hướng đối tượng trong SystemVerilog, cho phép một lớp dẫn xuất (\textit{derived class / subclass}) thừa hưởng toàn bộ thuộc tính (\textit{properties}) và phương thức (\textit{methods}) từ một lớp cơ sở (\textit{base / parent class}) thông qua từ khóa \texttt{extends}. Trong kiểm chứng vi mạch, mô hình kế thừa đặc biệt hiệu quả: kỹ sư chỉ cần xây dựng một lớp cơ sở chứa toàn bộ trường dữ liệu và hàm xử lý chung (như \texttt{Packet} hoặc \texttt{apb\_base\_trans}), sau đó mở rộng thành các lớp chuyên biệt (\texttt{i2c\_packet}, \texttt{apb\_master\_trans}, \texttt{apb\_error\_trans}) mà không phải sao chép mã nguồn dư thừa.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    >=Stealth,
+    hdl/.style={draw=black!75, thick, fill=green!12!yellow!18, minimum width=1.25cm, minimum height=0.45cm, font=\ttfamily\scriptsize, text=black},
+    obj/.style={draw=black!80, thick, rounded corners=2.5pt, fill=orange!14},
+    prop/.style={draw=orange!75!black, fill=orange!35, rounded corners=1.5pt, minimum width=2.15cm, minimum height=0.42cm, font=\ttfamily\scriptsize, text=black},
+    meth/.style={ellipse, draw=bkblue, thick, fill=cyan!22, minimum width=2.05cm, minimum height=0.46cm, inner sep=1pt, font=\ttfamily\scriptsize\bfseries, text=bkblue},
+    arr/.style={->, thick, draw=black!85}
+]
+    % ===== Left side: Verification Hierarchy (Base -> Master / Slave) =====
+    \node[font=\sffamily\footnotesize\bfseries, text=bkblue] at (-4.95, 2.22) {(a) Verification Reuse Hierarchy};
+
+    \node[draw=bkblue, thick, rounded corners=2.5pt, fill=bkblue!14, minimum width=3.5cm, minimum height=0.85cm, align=center, font=\sffamily\scriptsize\bfseries, text=bkblue] (base_tr) at (-4.95, 1.15) {Base Transaction\\{\ttfamily\tiny (Common fields \& methods)}};
+
+    \node[draw=red!65!black, thick, rounded corners=2.5pt, fill=red!10, minimum width=2.35cm, minimum height=0.85cm, align=center, font=\sffamily\scriptsize\bfseries, text=red!65!black] (mst_tr) at (-6.35, -0.75) {Master Trans\\{\ttfamily\tiny extends Base}};
+
+    \node[draw=green!50!black, thick, rounded corners=2.5pt, fill=green!12, minimum width=2.35cm, minimum height=0.85cm, align=center, font=\sffamily\scriptsize\bfseries, text=green!45!black] (slv_tr) at (-3.55, -0.75) {Slave Trans\\{\ttfamily\tiny extends Base}};
+
+    \draw[->, thick, draw=bkblue] (base_tr.south) -- (mst_tr.north);
+    \draw[->, thick, draw=bkblue] (base_tr.south) -- (slv_tr.north);
+    \node[font=\scriptsize\itshape, text=black!75, align=center] at (-4.95, -1.65) {Zero duplicate code; easy to add 3rd variant};
+
+    % Divider
+    \draw[dashed, gray!65] (-1.85, -1.95) -- (-1.85, 2.40);
+
+    % ===== Right side: Memory Layout of Base vs. Derived Object =====
+    \node[font=\sffamily\footnotesize\bfseries, text=bkblue] at (3.15, 2.22) {(b) Object Layout with \texttt{extends}};
+
+    % Base Packet (top)
+    \node[anchor=south, font=\ttfamily\scriptsize\bfseries] at (-0.75, 1.08) {pkt};
+    \node[hdl] (h_pkt) at (-0.75, 0.82) {};
+
+    \draw[obj] (1.15, 0.08) rectangle (3.75, 1.62);
+    \node[anchor=south, font=\ttfamily\scriptsize\bfseries, text=orange!70!black] at (2.45, 1.62) {Packet};
+    \node[prop] at (2.45, 1.32) {command};
+    \node[prop] at (2.45, 0.82) {address};
+    \node[meth] at (2.45, 0.34) {clear()};
+    \draw[arr] (h_pkt.east) -- (1.15, 0.82);
+
+    % Inheritance arrow
+    \draw[->, ultra thick, draw=bkblue, line width=2.2pt] (4.95, 1.35) -- (4.95, 0.12);
+    \node[anchor=west, font=\sffamily\scriptsize\bfseries, text=bkblue] at (5.08, 0.75) {Inherited (\texttt{extends})};
+
+    % Derived i2c_packet (bottom)
+    \node[anchor=south, font=\ttfamily\scriptsize\bfseries] at (-0.75, -0.92) {i2c\_pkt};
+    \node[hdl] (h_i2c) at (-0.75, -1.18) {};
+
+    \draw[obj] (1.15, -1.95) rectangle (6.55, -0.35);
+    \draw[dashed, thick, black!70] (3.85, -1.90) -- (3.85, -0.40);
+    \node[font=\sffamily\tiny\bfseries, text=red!65!black] at (2.50, -0.18) {New in \texttt{i2c\_packet}};
+    \node[font=\sffamily\tiny\bfseries, text=bkblue] at (5.20, -0.18) {Inherited from \texttt{Packet}};
+
+    % Left half (new members)
+    \node[prop] at (2.50, -0.65) {pkt\_id};
+    \node[prop] at (2.50, -1.15) {transfer\_mode};
+    \node[meth] at (2.50, -1.65) {send()};
+
+    % Right half (inherited members)
+    \node[prop] at (5.20, -0.65) {command};
+    \node[prop] at (5.20, -1.15) {address};
+    \node[meth] at (5.20, -1.65) {clear()};
+
+    \draw[arr] (h_i2c.east) -- (1.15, -1.18);
+\end{tikzpicture}
+\caption{(a) Tư duy tái sử dụng bằng kế thừa trong kiểm chứng và (b) cấu trúc vùng nhớ đối tượng lớp dẫn xuất (\texttt{i2c\_packet extends Packet}).}
+\label{fig:sv_inheritance_mem}
+\end{figure}
+
+Khi làm việc với lớp dẫn xuất, có hai cơ chế cốt lõi để tùy biến và truy xuất thành viên lớp cha:
+\begin{itemize}
+    \item \textbf{Ghi đè thành viên (\textit{Overriding Members}):} Lớp con có thể khai báo lại biến hoặc định nghĩa lại thân hàm/tác vụ đã có ở lớp cha để cung cấp hành vi chuyên biệt. Để ghi đè phương thức hợp lệ, chữ ký hàm (\textit{method signature}: kiểu trả về, tên hàm, danh sách và kiểu đối số) ở lớp con phải khớp chính xác với lớp cha.
+    \item \textbf{Từ khóa \texttt{super}:} Được gọi bên trong lớp con để tham chiếu trực tiếp tới thành viên của lớp cha bị che khuất hoặc ghi đè (ví dụ \texttt{super.print()}, \texttt{super.status}), phân biệt rõ với \texttt{this} (trỏ tới lớp hiện tại). \textbf{Lưu ý:} \texttt{super} chỉ truy xuất lên đúng \textbf{một cấp cha trực tiếp} — cú pháp bắc cầu \texttt{super.super.member} không được phép trong SystemVerilog.
+\end{itemize}
+
+\subsection{Chaining Constructors (\texttt{super.new}) \& Virtual Methods}
+Trong cây phả hệ nhiều tầng (\texttt{Packet} $\rightarrow$ \texttt{SubPack1} $\rightarrow$ \texttt{SubPack2}), SystemVerilog áp dụng hai quy tắc quan trọng về khởi tạo chuỗi và liên kết phương thức:
+\begin{enumerate}
+    \item \textbf{Chuỗi hàm khởi tạo (\textit{Chaining Constructors}):} Khi tạo đối tượng lớp con bằng \texttt{new()}, các hàm khởi tạo luôn tự động thực thi theo thứ tự từ lớp gốc (\textit{root base class}) xuống tới lớp con hiện tại. Nếu \texttt{function new(...)} của lớp cha yêu cầu đối số đầu vào mà không có giá trị mặc định, hàm \texttt{new()} của lớp con \textbf{bắt buộc} phải gọi tường minh \texttt{super.new(args)} ngay tại dòng lệnh đầu tiên, nếu không trình biên dịch sẽ báo lỗi.
+    \item \textbf{Phương thức ảo (\textit{Virtual Methods} -- từ khóa \texttt{virtual}):} Nếu một tác vụ ở lớp cha (như \texttt{sent\_pkt()}) gọi tới một phương thức con bên trong nó (như \texttt{create\_pkt()}):
+    \begin{itemize}
+        \item \textit{Không có \texttt{virtual}:} Lời gọi \texttt{create\_pkt()} bị gắn cứng (\textit{static binding}) vào phiên bản của lớp cha \texttt{Packet}, dù đối tượng thực tế là \texttt{SubPacket}.
+        \item \textit{Khai báo \texttt{virtual} ở lớp cha:} Cơ chế tra cứu động (\textit{dynamic dispatch}) được kích hoạt, giúp \texttt{subpkt.sent\_pkt()} tự động gọi đúng phiên bản \texttt{SubPacket::create\_pkt()} đã ghi đè. Về mặt cú pháp chỉ cần đặt \texttt{virtual} ở lớp cha, nhưng thực hành chuẩn luôn ghi rõ \texttt{virtual} ở cả lớp con để mã nguồn minh bạch.
+    \end{itemize}
+\end{enumerate}
+
+\begin{lstlisting}[caption={Kết hợp \texttt{extends}, chuỗi khởi tạo \texttt{super.new()}, \texttt{super} và phương thức ảo \texttt{virtual}.}]
+class Packet;
+    bit [7:0] address;
+    int       status = 10;
+
+    function new(bit [7:0] addr);
+        this.address = addr;
+    endfunction
+
+    virtual task create_pkt(); // Virtual enables runtime override dispatch
+        $display("[Base] Packet payload at addr=0x%02h", address);
+    endtask
+
+    task sent_pkt();
+        create_pkt();          // Calls SubPacket::create_pkt() when virtual!
+    endtask
+
+    virtual function void print();
+        $display("[Base] addr=0x%02h, status=%0d", address, status);
+    endfunction
+endclass
+
+class SubPacket extends Packet;
+    bit [1:0] pid;
+    int       status = 50;     // Overrides base property name
+
+    function new(bit [7:0] addr, bit [1:0] pid = 2'b01);
+        super.new(addr);       // MUST be first line when base new has args
+        this.pid = pid;
+    endfunction
+
+    virtual task create_pkt(); // Override virtual method
+        $display("[Child] SubPacket pid=%0d, addr=0x%02h", pid, address);
+    endtask
+
+    virtual function void print();
+        super.print();         // Reuse parent print() implementation
+        $display("[Child] total=%0d", super.status + this.status); // 60
+    endfunction
+endclass
+
+module testbench;
+    initial begin
+        SubPacket sub = new(8'hAB, 2'd3);
+        sub.sent_pkt(); // Output: [Child] SubPacket pid=3, addr=0xab
+        sub.print();    // Output: [Base] ... then [Child] total=60
+    end
+endmodule
+\end{lstlisting}
+
+\subsection{Static Members (\texttt{static}) \& Read-Only Constants (\texttt{const})}
+Bên cạnh các thuộc tính thông thường được cấp phát riêng cho từng đối tượng khi gọi \texttt{new()}, SystemVerilog cung cấp hai từ khóa định tính đặc biệt cho thành viên lớp:
+\begin{itemize}
+    \item \textbf{Thành viên tĩnh (\texttt{static} Properties \& Methods):} Thuộc tính khai báo với \texttt{static} chỉ tồn tại duy nhất \textbf{một bản sao dùng chung} cho mọi thực thể của lớp (thường dùng làm bộ đếm gói tin toàn cục \texttt{pkt\_cnt} hoặc cấu hình chung). Thành viên \texttt{static} tồn tại ngay từ đầu mô phỏng nên có thể truy xuất trực tiếp qua toán tử phạm vi \texttt{Class::member} (hoặc qua biến handle) mà \textbf{không cần gọi \texttt{new()}}. Lưu ý: một phương thức tĩnh (\texttt{static function}/\texttt{task}) \textbf{chỉ được phép truy cập các thuộc tính \texttt{static}} của lớp.
+    \item \textbf{Thuộc tính hằng chỉ đọc (\texttt{const} Keyword):} Do đối tượng lớp có tính động, SystemVerilog hỗ trợ hai dạng biến chỉ đọc (\textit{read-only}):
+    \begin{enumerate}
+        \item \textit{Global Constant} (\texttt{const int MAX\_LEN = 50;}): Gán giá trị cố định ngay tại dòng khai báo; mọi đối tượng đều mang cùng hằng số này và không thể sửa đổi.
+        \item \textit{Instance Constant} (\texttt{const int max\_len;}): Không gán giá trị lúc khai báo mà chỉ được phép \textbf{gán đúng một lần duy nhất bên trong hàm khởi tạo \texttt{new()}} của lớp đó, cho phép mỗi đối tượng khóa cứng một tham số kích thước riêng ngay lúc sinh ra.
+    \end{enumerate}
+\end{itemize}
+
+\begin{lstlisting}[caption={Sử dụng thành viên dùng chung \texttt{static} và hai chế độ hằng chỉ đọc \texttt{const} trong lớp.}]
+class ConfigPacket;
+    static int pkt_cnt = 0;          // Shared across ALL instances
+    const  int HEADER_LEN = 4;       // Global constant: fixed at declaration
+    const  int max_payload_size;     // Instance constant: set once in new()
+
+    function new(int size = 64);
+        this.max_payload_size = size; // Legal ONLY inside constructor new()
+        pkt_cnt++;
+    endfunction
+
+    static function void print_count(); // Static method: accesses static only
+        $display("Total created packets = %0d", pkt_cnt);
+    endfunction
+endclass
+
+module testbench;
+    ConfigPacket p1, p2;
+    initial begin
+        ConfigPacket::print_count(); // Call without new() -> Output: 0
+        p1 = new(128);
+        p2 = new(256);
+        ConfigPacket::print_count(); // Shared counter     -> Output: 2
+        // p1.max_payload_size = 512; // Compilation ERROR: read-only const!
+    end
+endmodule
+\end{lstlisting}
+
+% =========================================================================
+% 1.12 DATA HIDING, ENCAPSULATION AND OUT-OF-BLOCK METHODS
+% =========================================================================
+\section{Data Hiding, Encapsulation and Out-of-Block Methods}
+
+\subsection{Access Control Qualifiers: Public, \texttt{local} \& \texttt{protected}}
+Đóng gói (\textit{Encapsulation}) và che giấu dữ liệu (\textit{Data Hiding}) giúp kiểm soát độ phức tạp của môi trường kiểm chứng bằng cách hạn chế quyền can thiệp trực tiếp từ bên ngoài vào các biến trạng thái nội bộ của đối tượng, chỉ phơi bày các phương thức giao tiếp công khai (\textit{public API}) đã định nghĩa rõ ràng. Mặc định trong SystemVerilog, mọi thuộc tính và phương thức không kèm từ khóa giới hạn đều mang phạm vi \textbf{Public} (\textit{non-local}). Để thu hẹp quyền truy cập, kỹ sư sử dụng hai từ khóa \texttt{local} và \texttt{protected} như tổng hợp tại Bảng~\ref{tab:sv_encapsulation}.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Phạm vi truy xuất thành viên lớp theo các mức Encapsulation trong SystemVerilog.}
+\label{tab:sv_encapsulation}
+\setlength{\tabcolsep}{6pt}
+\renewcommand{\arraystretch}{1.22}
+\begin{tabular}{|p{3.4cm}|c|c|c|p{6.0cm}|}
+\hline
+\textbf{Access Qualifier} & \textbf{Same Class} & \textbf{Subclass} & \textbf{Outside} & \textbf{Đặc điểm ứng dụng} \\ \hline
+\textit{Mặc định (Public)} & Có & Có & Có & Truy cập tự do từ mọi nơi qua biến handle (\texttt{pkt.addr}). \\ \hline
+\texttt{protected} & Có & \textbf{Có} & Không & Ẩn khỏi bên ngoài nhưng \textbf{kế thừa được} cho lớp con (\texttt{extends}). \\ \hline
+\texttt{local} & Có & \textbf{Không} & Không & Chỉ nội bộ lớp khai báo được dùng; ẩn hoàn toàn với cả lớp con. \\ \hline
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    >=Stealth,
+    obj/.style={draw=black!80, thick, rounded corners=2.5pt, fill=orange!13},
+    prop/.style={draw=orange!75!black, fill=orange!35, rounded corners=1.5pt, minimum width=1.85cm, minimum height=0.40cm, font=\ttfamily\scriptsize, text=black},
+    lprop/.style={draw=red!70!black, fill=red!18, rounded corners=1.5pt, minimum width=1.65cm, minimum height=0.40cm, font=\ttfamily\scriptsize\bfseries, text=red!70!black},
+    pprop/.style={draw=green!50!black, fill=green!18, rounded corners=1.5pt, minimum width=1.65cm, minimum height=0.40cm, font=\ttfamily\scriptsize\bfseries, text=green!45!black},
+    meth/.style={ellipse, draw=bkblue, thick, fill=cyan!22, minimum width=1.80cm, minimum height=0.42cm, inner sep=1pt, font=\ttfamily\scriptsize\bfseries, text=bkblue}
+]
+    % ===== (a) local in Inheritance =====
+    \node[font=\sffamily\footnotesize\bfseries, text=bkblue] at (-4.15, 2.35) {(a) \texttt{local} in Inheritance};
+
+    % Packet (top-left)
+    \draw[obj] (-6.35, 0.45) rectangle (-1.75, 1.92);
+    \node[anchor=east, font=\ttfamily\scriptsize\bfseries, text=black!85] at (-6.45, 1.20) {Packet};
+    \draw[dashed, thick, black!70] (-4.05, 0.50) -- (-4.05, 1.87);
+    \node[font=\sffamily\scriptsize\bfseries, text=black!80] at (-5.20, 1.66) {non-local};
+    \node[font=\ttfamily\scriptsize\bfseries, text=red!70!black] at (-2.90, 1.66) {local};
+    \node[prop]  at (-5.20, 1.22) {command};
+    \node[prop]  at (-5.20, 0.72) {address};
+    \node[lprop] at (-2.90, 1.22) {pid};
+
+    % Arrow down
+    \draw[->, ultra thick, draw=bkblue, line width=2.2pt] (-4.05, 0.36) -- (-4.05, -0.24);
+
+    % SubPacket (bottom-left)
+    \draw[obj] (-5.35, -2.55) rectangle (-2.75, -0.32);
+    \node[anchor=east, font=\ttfamily\scriptsize\bfseries, text=black!85] at (-5.45, -1.43) {SubPacket};
+    \node[font=\sffamily\scriptsize\bfseries, text=black!80] at (-4.05, -0.56) {non-local};
+    \node[prop] at (-4.05, -0.96) {command};
+    \node[prop] at (-4.05, -1.41) {address};
+    \node[prop] at (-4.05, -1.86) {data};
+    \node[meth] at (-4.05, -2.30) {show()};
+    \node[font=\scriptsize\itshape, text=red!70!black] at (-4.05, -2.85) {\texttt{pid} is NOT visible in \texttt{SubPacket}!};
+
+    % Center Divider
+    \draw[dashed, gray!65] (-0.20, -3.00) -- (-0.20, 2.50);
+
+    % ===== (b) protected in Inheritance =====
+    \node[font=\sffamily\footnotesize\bfseries, text=bkblue] at (4.15, 2.35) {(b) \texttt{protected} in Inheritance};
+
+    % Packet (top-right)
+    \draw[obj] (1.85, 0.45) rectangle (6.45, 1.92);
+    \node[anchor=east, font=\ttfamily\scriptsize\bfseries, text=black!85] at (1.75, 1.20) {Packet};
+    \draw[dashed, thick, black!70] (4.15, 0.50) -- (4.15, 1.87);
+    \node[font=\sffamily\scriptsize\bfseries, text=black!80] at (3.00, 1.66) {non-local};
+    \node[font=\ttfamily\scriptsize\bfseries, text=green!45!black] at (5.30, 1.66) {protected};
+    \node[prop]  at (3.00, 1.22) {command};
+    \node[prop]  at (3.00, 0.72) {address};
+    \node[pprop] at (5.30, 1.22) {pid};
+
+    % Arrow down
+    \draw[->, ultra thick, draw=bkblue, line width=2.2pt] (4.15, 0.36) -- (4.15, -0.24);
+
+    % SubPacket (bottom-right)
+    \draw[obj] (1.85, -2.55) rectangle (6.45, -0.32);
+    \node[anchor=east, font=\ttfamily\scriptsize\bfseries, text=black!85] at (1.75, -1.43) {SubPacket};
+    \draw[dashed, thick, black!70] (4.15, -2.50) -- (4.15, -0.37);
+    \node[font=\sffamily\scriptsize\bfseries, text=black!80] at (3.00, -0.56) {non-local};
+    \node[font=\ttfamily\scriptsize\bfseries, text=green!45!black] at (5.30, -0.56) {protected};
+    \node[prop]  at (3.00, -0.96) {command};
+    \node[prop]  at (3.00, -1.41) {address};
+    \node[prop]  at (3.00, -1.86) {data};
+    \node[meth]  at (3.00, -2.30) {show()};
+    \node[pprop] at (5.30, -0.96) {pid};
+    \node[font=\scriptsize\itshape, text=green!45!black] at (4.15, -2.85) {\texttt{pid} inherited in \texttt{SubPacket} (still hidden outside)};
+\end{tikzpicture}
+\caption{Đối chiếu sự kế thừa thành viên giữa (a) \texttt{local} (ẩn với lớp con) và (b) \texttt{protected} (hiển thị với lớp con).}
+\label{fig:sv_local_vs_protected}
+\end{figure}
+
+\begin{lstlisting}[caption={Kiểm soát truy cập dữ liệu nội bộ với \texttt{local}, \texttt{protected} và phương thức công khai.}]
+class Packet;
+    bit [7:0]        address; // Public (non-local) by default
+    local     int    secret_key = 32'hDEAD;
+    protected int    pid;
+    protected string status;
+
+    function void change(int pid, string status); // Public setter API
+        this.pid    = pid;
+        this.status = status;
+    endfunction
+endclass
+
+class SubPacket extends Packet;
+    function void show();
+        // $display("%0h", secret_key); // ERROR: 'local' hidden in child!
+        $display("pid=%0d, status=%s", pid, status); // OK: 'protected'
+    endfunction
+endclass
+
+module testbench;
+    SubPacket sub = new();
+    initial begin
+        sub.change(10, "COMPLETE"); // OK: public method
+        sub.show();                 // Output: pid=10, status=COMPLETE
+        // sub.pid = 99;            // ERROR: 'protected' hidden outside!
+    end
+endmodule
+\end{lstlisting}
+
+\subsection{Out-of-Block Method Declarations (\texttt{extern})}
+Khi xây dựng các lớp kiểm chứng phức tạp chứa hàng chục tác vụ và hàm xử lý, việc viết toàn bộ thân hàm bên trong cặp \texttt{class ... endclass} khiến phần khai báo lớp trở nên quá dài và khó nắm bắt cấu trúc tổng thể. Từ khóa \textbf{\texttt{extern}} cho phép tách bạch phần khai báo nguyên mẫu hàm (\textit{method prototype}) bên trong lớp và đặt phần thân hiện thực chi tiết (\textit{out-of-block implementation}) ra bên ngoài \texttt{endclass} thông qua toán tử phân giải phạm vi \texttt{ClassName::method\_name(...)}.
+
+Lưu ý rằng kiểu trả về, tên phương thức và danh sách đối số tại phần hiện thực \texttt{ClassName::method\_name} phải khớp chính xác với nguyên mẫu \texttt{extern} đã khai báo trong thân lớp.
+
+\begin{lstlisting}[caption={Tách nguyên mẫu hàm trong lớp bằng từ khóa \texttt{extern} và hiện thực bên ngoài với \texttt{Packet::}.}]
+class Packet;
+    bit [3:0]     command;
+    bit [7:0]     address;
+    protected int pid;
+
+    function new(int id = 0);
+        this.pid = id;
+    endfunction
+
+    // Compact method prototypes inside class header
+    extern task          send_pkt(bit [7:0] addr);
+    extern function void print();
+    extern function int  get_address();
+endclass
+
+// Out-of-block implementations using scope operator Class::method
+task Packet::send_pkt(bit [7:0] addr);
+    this.address = addr;
+    $display("[send_pkt] pid=%0d, addr=0x%02h", pid, address);
+endtask
+
+function void Packet::print();
+    $display("[print] cmd=0x%0h, addr=0x%02h", command, address);
+endfunction
+
+function int Packet::get_address();
+    return this.address;
+endfunction
+\end{lstlisting}
+
+% =========================================================================
+% 1.13 POLYMORPHISM AND DYNAMIC TEST SELECTION
+% =========================================================================
+\section{Polymorphism and Dynamic Test Selection}
+
+\subsection{Runtime Polymorphism, Upcasting \& Downcasting (\texttt{\$cast})}
+Đa hình (\textit{Polymorphism}) trong SystemVerilog là khả năng cho phép các đối tượng thuộc những lớp dẫn xuất khác nhau phản hồi theo cách riêng biệt trước \textbf{cùng một lời gọi phương thức} thông qua biến tham chiếu của lớp cơ sở (\textit{base-class handle}). Nhờ cơ chế này, các khối xử lý trung tâm như \texttt{Driver} hay \texttt{Scoreboard} có thể thao tác đồng nhất trên một hàng đợi kiểu \texttt{Packet} mà vẫn tự động kích hoạt đúng hành vi chuyên biệt của từng giao thức con tại thời điểm chạy (\textit{run-time}).
+
+Để vận hành đa hình đúng chuẩn, cần nắm vững ba quy tắc kết hợp giữa biến handle và phương thức \texttt{virtual}:
+\begin{itemize}
+    \item \textbf{Upcasting (Gán lớp con lên handle lớp cha -- Hợp lệ trực tiếp):} Một biến handle kiểu lớp cha luôn có thể trỏ trực tiếp tới bất kỳ đối tượng lớp con nào (\texttt{base\_pkt = i2c\_pkt;} hoặc \texttt{base\_pkt = usb\_pkt;}).
+    \item \textbf{Dynamic Dispatch qua từ khóa \texttt{virtual}:} Khi phương thức ở lớp cha được khai báo là \texttt{virtual} (ví dụ \texttt{virtual task send\_pkt();}), lời gọi \texttt{base\_pkt.send\_pkt()} sẽ tự động tra cứu kiểu đối tượng thực tế đang nằm trong bộ nhớ tại \textit{run-time} thay vì nhìn vào kiểu khai báo tĩnh của biến \texttt{base\_pkt}.
+    \item \textbf{Downcasting với \texttt{\$cast(child\_h, base\_h)}:} Phép gán ngược trực tiếp từ handle lớp cha xuống handle lớp con (\texttt{i2c\_pkt = base\_pkt;}) bị cấm lúc biên dịch. Khi cần truy xuất lại thuộc tính riêng của lớp con từ một biến \texttt{base\_pkt}, ta bắt buộc dùng hàm kiểm tra kiểu động \texttt{if (\$cast(i2c\_pkt, base\_pkt))} tại \textit{run-time}.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    >=Stealth,
+    hdl/.style={draw=bkblue, thick, rounded corners=2pt, fill=bkblue!14, minimum width=2.45cm, minimum height=0.72cm, align=center, font=\ttfamily\scriptsize\bfseries, text=bkblue},
+    cobj/.style={draw=orange!75!black, thick, rounded corners=2.5pt, fill=orange!15, minimum width=3.15cm, minimum height=0.95cm, align=center, font=\ttfamily\scriptsize, text=black!90},
+    tcls/.style={draw=cyan!65!black, thick, rounded corners=2.5pt, fill=cyan!12, minimum width=2.85cm, minimum height=0.92cm, align=center, font=\ttfamily\scriptsize\bfseries, text=bkblue}
+]
+    % ===== (a) Polymorphic Dispatch =====
+    \node[font=\sffamily\footnotesize\bfseries, text=bkblue] at (-4.35, 2.05) {(a) Polymorphic Method Dispatch};
+
+    \node[hdl, minimum width=2.15cm] (bh) at (-6.75, 0.20) {Packet\\base\_pkt};
+
+    \node[cobj] (i2c) at (-2.25, 1.00) {\textbf{I2Cpacket} (Object)\\{\tiny virtual send\_pkt() $\rightarrow$ "I2C"}};
+    \node[cobj] (usb) at (-2.25, -0.60) {\textbf{USBpacket} (Object)\\{\tiny virtual send\_pkt() $\rightarrow$ "USB"}};
+
+    \draw[->, very thick, draw=green!50!black] (bh.east) -- node[above, sloped, font=\ttfamily\tiny\bfseries, text=green!45!black] {1. base\_pkt = i2c} (i2c.west);
+    \draw[->, very thick, draw=red!65!black, dashed] (bh.east) -- node[below, sloped, font=\ttfamily\tiny\bfseries, text=red!65!black] {2. base\_pkt = usb} (usb.west);
+
+    \node[font=\scriptsize\itshape, text=black!80] at (-4.35, -1.55) {\texttt{base\_pkt.send\_pkt()} adapts at runtime};
+
+    % Divider
+    \draw[dashed, gray!65] (-0.35, -1.80) -- (-0.35, 2.25);
+
+    % ===== (b) Compile Once, Run Many Hierarchy =====
+    \node[font=\sffamily\footnotesize\bfseries, text=bkblue] at (3.85, 2.05) {(b) Compile-Once, Run-Many Tests};
+
+    \node[tcls, fill=bkblue!14, draw=bkblue] (btest) at (3.85, 1.05) {base\_test\\{\normalfont\sffamily\tiny (Stimulus + Mailbox + Driver)}};
+
+    \node[tcls] (tup) at (1.95, -0.70) {count\_up\_test\\{\normalfont\sffamily\tiny extends base\_test}};
+    \node[tcls] (tdn) at (5.75, -0.70) {count\_down\_test\\{\normalfont\sffamily\tiny extends base\_test}};
+
+    \draw[->, thick, draw=bkblue] (btest.south) -- (tup.north);
+    \draw[->, thick, draw=bkblue] (btest.south) -- (tdn.north);
+
+    \node[draw=orange!75!black, rounded corners=2pt, fill=yellow!16, font=\ttfamily\tiny\bfseries, text=black!85, inner sep=2.5pt] at (3.85, -1.55) {Select at runtime via +TESTNAME=<test>};
+\end{tikzpicture}
+\caption{(a) Cơ chế điều phối đa hình qua \texttt{base\_pkt} và (b) cấu trúc phân lớp kịch bản kiểm chứng chạy nhiều bài đo không cần biên dịch lại.}
+\label{fig:sv_polymorphism}
+\end{figure}
+
+\begin{lstlisting}[caption={Đa hình tại thời điểm chạy với phương thức \texttt{virtual} và ép kiểu ngược bằng \texttt{\$cast}.}]
+class Packet;
+    virtual task send_pkt();
+        $display("Send base packet");
+    endtask
+endclass
+
+class I2Cpacket extends Packet;
+    bit [6:0] dev_addr = 7'h50;
+    virtual task send_pkt();
+        $display("Send I2C packet (addr=0x%02h)", dev_addr);
+    endtask
+endclass
+
+class USBpacket extends Packet;
+    virtual task send_pkt();
+        $display("Send USB packet");
+    endtask
+endclass
+
+module testbench;
+    Packet    pkt_q[$];      // Queue of base-class handles
+    I2Cpacket i2c_h = new(), i2c_cast;
+    USBpacket usb_h = new();
+
+    initial begin
+        pkt_q.push_back(i2c_h); // Upcasting: I2Cpacket -> Packet
+        pkt_q.push_back(usb_h); // Upcasting: USBpacket -> Packet
+
+        foreach (pkt_q[i])
+            pkt_q[i].send_pkt(); // Calls I2Cpacket then USBpacket!
+
+        // Safe runtime downcasting from Packet handle back to I2Cpacket
+        if ($cast(i2c_cast, pkt_q[0]))
+            $display("Recovered I2C dev_addr = 0x%02h", i2c_cast.dev_addr);
+    end
+endmodule
+\end{lstlisting}
+
+\subsection{Compile-Once Run-Many Architecture with Plusargs}
+Ứng dụng thực tiễn quan trọng nhất của tính đa hình trong kiểm chứng là mô hình \textbf{biên dịch một lần, chạy nhiều kịch bản (\textit{Compile Once, Run Many})}. Thay vì biên dịch lại toàn bộ RTL và Testbench mỗi khi đổi kịch bản kiểm tra (tốn rất nhiều thời gian trên các chip lớn), kỹ sư chỉ biên dịch duy nhất một lần (\texttt{make build}), sau đó truyền đối số dòng lệnh (\textbf{Plusargs}) lúc mô phỏng để chọn đối tượng bài đo dẫn xuất sẽ gán vào biến \texttt{base\_test} (đây cũng chính là nguyên lý nền tảng của cơ chế \texttt{+UVM\_TESTNAME} trong UVM).
+
+SystemVerilog cung cấp hai hàm hệ thống xử lý đối số dòng lệnh bắt đầu bằng dấu cộng (\texttt{+}):
+\begin{enumerate}
+    \item \textbf{\texttt{\$test\$plusargs("<prefix>")}:} Kiểm tra xem cờ dòng lệnh bắt đầu bằng chuỗi \texttt{+<prefix>} (ví dụ \texttt{+VERBOSE}) có được truyền vào trình mô phỏng hay không; trả về \texttt{1} nếu tìm thấy và \texttt{0} nếu không có.
+    \item \textbf{\texttt{\$value\$plusargs("<KEY>=<fmt>", var)}:} Tìm đối số khóa--giá trị từ dòng lệnh (chẳng hạn \texttt{+TESTNAME=count\_up\_test} hoặc \texttt{+N=50}), trích xuất dữ liệu theo định dạng (\texttt{\%s} cho chuỗi, \texttt{\%d} cho số thập phân, \texttt{\%h} cho số hex) lưu vào biến \texttt{var}, đồng thời trả về \texttt{1} nếu thành công.
+\end{enumerate}
+
+\begin{lstlisting}[caption={Kết hợp đa hình và \texttt{\$value\$plusargs} để chọn kịch bản kiểm tra trực tiếp từ dòng lệnh.}]
+class base_test;
+    int num_trans = 10;
+    virtual task run_test();
+        $display("[base_test] Default scenario (%0d trans)", num_trans);
+    endtask
+endclass
+
+class count_up_test extends base_test;
+    virtual task run_test();
+        $display("[count_up_test] UP counter (%0d trans)", num_trans);
+    endtask
+endclass
+
+class count_down_test extends base_test;
+    virtual task run_test();
+        $display("[count_down_test] DOWN counter (%0d trans)", num_trans);
+    endtask
+endclass
+
+module testbench;
+    base_test       test_h;    // Polymorphic base handle
+    count_up_test   up_h;
+    count_down_test down_h;
+    string          test_name;
+
+    initial begin
+        // Command line: vsim work.testbench +TESTNAME=count_up_test +N=50
+        if (!$value$plusargs("TESTNAME=%s", test_name))
+            test_name = "count_up_test"; // Default test if omitted
+
+        if (test_name == "count_up_test") begin
+            up_h = new();   test_h = up_h;
+        end else if (test_name == "count_down_test") begin
+            down_h = new(); test_h = down_h;
+        end else begin
+            test_h = new();
+        end
+
+        void'($value$plusargs("N=%d", test_h.num_trans));
+        if ($test$plusargs("VERBOSE"))
+            $display("[TB] Selected test = %s", test_name);
+
+        test_h.run_test(); // Polymorphic call runs chosen child test!
+        $finish;
+    end
+endmodule
+\end{lstlisting}
+
+% =========================================================================
+% 1.14 PARAMETERIZED CLASSES, ABSTRACT CLASSES AND LAYERED ARCHITECTURE
+% =========================================================================
+\section{Parameterized Classes, Abstract Classes and Layered Architecture}
+
+\subsection{Parameterized Classes (Value \& Type Parameters)}
+Tương tự tham số hóa trên \texttt{module} phần cứng, \textbf{Parameterized Classes} cho phép định nghĩa một khuôn mẫu lớp tổng quát với các tham số tùy biến ngay tại thời điểm khai báo biến đối tượng, giúp tối đa hóa khả năng tái sử dụng mã nguồn (chẳng hạn lớp \texttt{mailbox \#(T)} hay bộ đệm dữ liệu đa năng). SystemVerilog hỗ trợ kết hợp cả hai dạng tham số hóa trên cùng một lớp:
+\begin{itemize}
+    \item \textbf{Tham số hóa giá trị (\textit{Value Parameterization}):} Tùy biến độ rộng bus hoặc kích thước mảng thông qua hằng số nguyên, ví dụ \texttt{class DataPayload \#(int SIZE = 512);}.
+    \item \textbf{Tham số hóa kiểu dữ liệu (\textit{Type Parameterization}):} Dùng từ khóa \texttt{type} để truyền bất kỳ kiểu dữ liệu tích hợp hoặc lớp người dùng nào vào làm kiểu thành viên, ví dụ \texttt{class DataPayload \#(type T = bit [7:0], int SIZE = 512);}.
+    \item \textbf{Kế thừa giữa các lớp tham số hóa:} Một lớp con tham số hóa có thể kế thừa lớp cha theo ba cách linh hoạt: giữ nguyên tham số mặc định (\texttt{extends DataPayload}), cố định kiểu cụ thể cho lớp cha (\texttt{extends DataPayload \#(string)}), hoặc chuyển tiếp tham số của lớp con lên lớp cha (\texttt{extends DataPayload \#(P)}). Hàm hệ thống \texttt{\$typename(var)} thường được dùng để kiểm tra kiểu thực tế sau khi chuyên biệt hóa.
+\end{itemize}
+
+\begin{lstlisting}[caption={Định nghĩa, khởi tạo theo tên tham số và kế thừa với Parameterized Classes.}]
+class DataPayload #(type T = int, int SIZE = 4);
+    T payload [SIZE];
+endclass
+
+// Forwarding parameter P from subclass up to base class DataPayload
+class HeaderPayload #(type P = byte, int N = 8) extends DataPayload #(P, N);
+    P header;
+endclass
+
+module testbench;
+    DataPayload                         def_pkt = new(); // T=int, SIZE=4
+    DataPayload #(.T(string), .SIZE(2)) str_pkt = new(); // Named override
+    HeaderPayload #(bit [15:0], 16)     hdr_pkt = new();
+
+    initial begin
+        $display("def_pkt : %s", $typename(def_pkt.payload)); // int$[0:3]
+        $display("str_pkt : %s", $typename(str_pkt.payload)); // string$[0:1]
+        $display("hdr_pkt : %s", $typename(hdr_pkt.header));  // bit[15:0]
+    end
+endmodule
+\end{lstlisting}
+
+\subsection{Abstract Classes (\texttt{virtual class}) \& \texttt{pure virtual} Methods}
+Khi thiết kế kiến trúc kiểm chứng chuẩn hóa (như bộ khung UVM), kỹ sư thường cần một lớp khuôn mẫu định nghĩa sẵn giao diện chung nhưng không bao giờ cho phép khởi tạo trực tiếp thành đối tượng độc lập. SystemVerilog giải quyết nhu cầu này bằng \textbf{lớp trừu tượng (\textit{Abstract Class})} khai báo với cụm từ khóa \textbf{\texttt{virtual class}}:
+\begin{itemize}
+    \item \textbf{Cấm khởi tạo trực tiếp:} Mọi lời gọi \texttt{new()} trực tiếp trên biến kiểu \texttt{virtual class} đều gây lỗi biên dịch; lớp trừu tượng chỉ có thể được kế thừa (\texttt{extends}) bởi các lớp con cụ thể (nhưng vẫn được dùng làm biến \textit{handle} đa hình trỏ tới đối tượng lớp con).
+    \item \textbf{Phân biệt Empty \texttt{virtual} Method và \texttt{pure virtual} Method:}
+    \begin{enumerate}
+        \item \textit{Empty \texttt{virtual} method} (\texttt{virtual function bit crc\_check(); endfunction}): Có cặp từ khóa đóng \texttt{endfunction}/\texttt{endtask} với thân rỗng; lớp dẫn xuất \textbf{tùy chọn} ghi đè hoặc giữ nguyên mà không báo lỗi.
+        \item \textit{\texttt{pure virtual} method} (\texttt{pure virtual function void show\_status();}): Chỉ khai báo duy nhất dòng nguyên mẫu (\textbf{không có thân hàm và không có \texttt{endfunction}/\texttt{endtask}}), chỉ được phép đặt bên trong \texttt{virtual class}. Mọi lớp con cụ thể (không phải \texttt{virtual class}) \textbf{bắt buộc phải ghi đè và hiện thực đầy đủ} tất cả phương thức \texttt{pure virtual}, nếu bỏ sót trình biên dịch sẽ lập tức báo lỗi.
+    \end{enumerate}
+\end{itemize}
+
+\begin{lstlisting}[caption={Áp đặt khuôn mẫu giao thức bắt buộc bằng \texttt{virtual class} và \texttt{pure virtual}.}]
+virtual class BasePacket; // Abstract class: CANNOT call BasePacket::new()!
+    bit [7:0] addr;
+
+    // Optional virtual method (empty body with endfunction)
+    virtual function void reset();
+        addr = 8'h00;
+    endfunction
+
+    // Mandatory contract: prototype ONLY (no body, no endfunction!)
+    pure virtual function bit  crc_check();
+    pure virtual function void show_status();
+endclass
+
+class USB_Packet extends BasePacket;
+    virtual function bit crc_check();
+        $display("[USB] Checking CRC-16...");
+        return 1'b1;
+    endfunction
+
+    virtual function void show_status();
+        $display("[USB] Packet valid at addr=0x%02h", addr);
+    endfunction
+endclass
+
+class SPI_Packet extends BasePacket;
+    virtual function bit crc_check();
+        $display("[SPI] Checking parity...");
+        return 1'b1;
+    endfunction
+
+    virtual function void show_status();
+        $display("[SPI] Frame valid at addr=0x%02h", addr);
+    endfunction
+endclass
+\end{lstlisting}
+
+\subsection{Layered OOP Testbench Architecture (\texttt{Test} \& \texttt{Environment})}
+Tổng hợp toàn bộ các kỹ thuật hướng đối tượng từ Mục~1.9 đến Mục~1.14, một môi trường kiểm chứng SystemVerilog hoàn chỉnh luôn tách bạch rõ rệt giữa \textbf{phần tĩnh (\textit{Static Portion})} và \textbf{phần động (\textit{Dynamic Portion})} thông qua hai lớp quản lý cấp cao như minh họa tại Hình~\ref{fig:sv_layered_env_test}:
+\begin{itemize}
+    \item \textbf{\texttt{Environment} Class:} Đóng vai trò thùng chứa (\textit{container}) chịu trách nhiệm khởi tạo (\texttt{new()}) toàn bộ các thành phần kiểm chứng con (\texttt{Stimulus}, \texttt{Driver}, \texttt{Monitor}, \texttt{Scoreboard}), kết nối các kênh \texttt{mailbox} nội bộ và phân phối con trỏ \texttt{virtual interface} xuống \texttt{Driver}/\texttt{Monitor}.
+    \item \textbf{\texttt{Test} Class (\texttt{base\_test} \& Derived Tests):} Nằm bao ngoài \texttt{Environment}, chịu trách nhiệm khởi tạo \texttt{Environment}, nhận \texttt{virtual interface} từ tầng \texttt{module testbench} truyền xuống, đồng thời cấu hình số lượng và kịch bản giao dịch cho từng bài kiểm tra cụ thể (kết hợp \textit{Compile Once, Run Many} với \texttt{+TESTNAME}).
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    >=Stealth,
+    oop/.style={draw=red!65!black, thick, rounded corners=2.5pt, fill=white, minimum width=2.35cm, minimum height=0.98cm, align=center, font=\sffamily\footnotesize\bfseries, text=black!85},
+    mbx/.style={draw=bkblue, thick, fill=bkblue!16, minimum width=1.45cm, minimum height=0.48cm, align=center, font=\ttfamily\scriptsize\bfseries, text=bkblue},
+    vif/.style={draw=black!75, thick, fill=yellow!32, minimum width=0.98cm, minimum height=0.36cm, align=center, font=\sffamily\tiny\bfseries, text=black},
+    ifblk/.style={draw=orange!75!black, very thick, rounded corners=2.5pt, fill=yellow!16, minimum width=1.35cm, minimum height=3.25cm, align=center},
+    dutblk/.style={draw=black!70, thick, rounded corners=2.5pt, fill=gray!20, minimum width=2.05cm, minimum height=3.05cm, align=center, font=\sffamily\normalsize\bfseries, text=black!85},
+    arr/.style={->, thick, draw=black!80}
+]
+    % 1. Outer Static module testbench
+    \draw[draw=black!85, thick, rounded corners=3pt, fill=gray!4] (-8.25, -2.75) rectangle (8.15, 2.85);
+    \node[anchor=north west, font=\ttfamily\footnotesize\bfseries, text=black!85] at (-8.10, 2.78) {module testbench (Static Top)};
+
+    % 2. Test class box
+    \draw[draw=red!70!black, thick, rounded corners=3pt, fill=red!3] (-7.90, -2.45) rectangle (3.10, 2.28);
+    \node[anchor=north west, font=\ttfamily\footnotesize\bfseries, text=red!70!black] at (-7.75, 2.22) {class test (Scenario Control)};
+
+    % 3. Environment class box
+    \draw[draw=bkblue, thick, rounded corners=3pt, fill=bkblue!4] (-7.55, -2.15) rectangle (1.65, 1.72);
+    \node[anchor=north west, font=\ttfamily\footnotesize\bfseries, text=bkblue] at (-7.40, 1.66) {class environment (Component Container)};
+
+    % Components inside environment
+    \node[oop] (scb)  at (-5.65,  0.72) {Scoreboard};
+    \node[mbx] (s2s)  at (-5.65, -0.32) {s2s\_mb};
+    \node[oop] (stim) at (-5.65, -1.36) {Stimulus};
+
+    \node[mbx] (m2s)  at (-3.05,  0.72) {m2s\_mb};
+    \node[mbx] (s2d)  at (-3.05, -1.36) {s2d\_mb};
+
+    \node[oop] (mon)  at (-0.45,  0.72) {};
+    \node[font=\sffamily\footnotesize\bfseries, text=black!85] at (-0.45, 0.90) {Monitor};
+    \node[vif, anchor=south east] (mon_vif) at (mon.south east) {VIR IF};
+
+    \node[oop] (drv)  at (-0.45, -1.36) {};
+    \node[font=\sffamily\footnotesize\bfseries, text=black!85] at (-0.45, -1.18) {Driver};
+    \node[vif, anchor=south east] (drv_vif) at (drv.south east) {VIR IF};
+
+    % Mailbox wiring inside environment
+    \draw[arr] (stim.north) -- (s2s.south);
+    \draw[arr] (s2s.north) -- (scb.south);
+    \draw[arr] (stim.east) -- (s2d.west);
+    \draw[arr] (s2d.east) -- (drv.west);
+    \draw[arr] (mon.west) -- (m2s.east);
+    \draw[arr] (m2s.west) -- (scb.east);
+
+    % VIR IF pass-through ports on environment and test boundaries
+    \node[vif] (env_vif)  at (1.65, -0.32) {VIR IF};
+    \node[vif] (test_vif) at (3.10, -0.32) {VIR IF};
+
+    % Static physical interface & DUT
+    \node[ifblk] (pif) at (4.75, -0.32) {};
+    \node[rotate=-90, font=\ttfamily\footnotesize\bfseries, text=orange!65!black] at (4.75, -0.32) {interface};
+
+    \node[dutblk] (dut) at (6.90, -0.32) {DUT};
+
+    % VIR IF hierarchical propagation arrows (pif -> test -> env -> drv/mon)
+    \draw[->, very thick, draw=orange!80!black] (pif.west) -- (test_vif.east);
+    \draw[->, very thick, draw=orange!80!black] (test_vif.west) -- (env_vif.east);
+    \draw[->, very thick, draw=orange!80!black] (env_vif.north) to[out=90, in=0] (mon_vif.east);
+    \draw[->, very thick, draw=orange!80!black] (env_vif.south) to[out=-90, in=0] (drv_vif.east);
+
+    % Pin-level bus
+    \draw[<->, ultra thick, draw=bkblue, line width=2.4pt] (pif.east) -- (dut.west);
+\end{tikzpicture}
+\caption{Kiến trúc Testbench hướng đối tượng phân tầng chuẩn: tách biệt vùng tĩnh (\texttt{interface}, \texttt{DUT}) và vùng động (\texttt{test} quản lý \texttt{environment}).}
+\label{fig:sv_layered_env_test}
+\end{figure}
+
+% =========================================================================
+% 1.15 RANDOMIZATION FUNDAMENTALS AND UTILITIES
+% =========================================================================
+\section{Randomization Fundamentals and Utilities}
+
+\subsection{Stimulus Methodologies: Directed vs. Constrained-Random}
+
+Trong kiểm chứng chức năng (\textit{Functional Verification}), phương pháp tạo tác nhân kích thích (\textit{stimulus generation}) quyết định trực tiếp tốc độ đạt độ phủ và khả năng phát hiện lỗi tiềm ẩn (Hình~\ref{fig:sv_random_methodology}a):
+\begin{itemize}
+    \item \textbf{Directed Testing}: Kỹ sư chủ động xác định trước từng vector ngõ vào và kết quả kỳ vọng tương ứng. Phương pháp này dự đoán được chính xác hành vi, dễ gỡ lỗi (\textit{debug}), ít dư thừa và phù hợp cho giai đoạn kiểm tra khởi động (\textit{bring-up}) hoặc thiết kế nhỏ, nhưng tốn nhiều công sức viết kịch bản thủ công khi không gian trạng thái lớn.
+    \item \textbf{Random Testing}: Trình mô phỏng tự động sinh các giao dịch ngẫu nhiên để chạm tới những trường hợp góc (\textit{corner cases}) khó hình dung trước, được chia thành hai hướng tiếp cận:
+    \begin{itemize}
+        \item \textbf{Directed Randomization (\textit{Constrained-Random})}: Giới hạn miền giá trị và phân bố xác suất thông qua các ràng buộc (\texttt{constraint}) để tập trung tạo dữ liệu hợp lệ hoặc xoáy sâu vào vùng chức năng mục tiêu.
+        \item \textbf{True Randomization}: Sinh ngẫu nhiên tự do bao gồm cả kịch bản hợp lệ lẫn bất hợp lệ (\textit{illegal scenarios}); độ dư thừa cao và khó gỡ lỗi hơn, thường dùng ở giai đoạn cuối sau khi các tính năng cơ bản đã ổn định.
+    \end{itemize}
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    >=Stealth,
+    taxroot/.style={draw=bkblue, thick, rounded corners=2.5pt, fill=bkblue!14, minimum width=3.95cm, minimum height=0.62cm, align=center, font=\sffamily\footnotesize\bfseries, text=bkblue},
+    taxmid/.style={draw=black!80, thick, rounded corners=2.5pt, fill=orange!16, minimum width=2.85cm, minimum height=0.58cm, align=center, font=\sffamily\footnotesize\bfseries, text=black!85},
+    taxleaf/.style={draw=green!45!black, thick, rounded corners=2.5pt, fill=green!12, minimum width=3.15cm, minimum height=0.58cm, align=center, font=\sffamily\scriptsize\bfseries, text=green!35!black},
+    cellr/.style={draw=bkblue, thick, fill=cyan!16, minimum width=0.68cm, minimum height=0.52cm, font=\ttfamily\footnotesize\bfseries, text=bkblue},
+    cellc1/.style={draw=green!50!black, thick, fill=green!16, minimum width=0.68cm, minimum height=0.52cm, font=\ttfamily\footnotesize\bfseries, text=green!40!black},
+    cellc2/.style={draw=orange!80!black, thick, fill=orange!18, minimum width=0.68cm, minimum height=0.52cm, font=\ttfamily\footnotesize\bfseries, text=orange!65!black},
+    arr/.style={->, thick, draw=black!75}
+]
+    % ===== (a) Verification Taxonomy =====
+    \node[font=\sffamily\footnotesize\bfseries, text=bkblue] at (-4.35, 2.30) {(a) Stimulus Generation Taxonomy};
+
+    \node[taxroot] (fv) at (-4.35, 1.55) {Functional Verification};
+    \node[taxmid]  (dt) at (-6.25, 0.30) {Directed Test};
+    \node[taxmid]  (rt) at (-2.45, 0.30) {Random Test};
+
+    \node[taxleaf] (dr) at (-4.25, -1.05) {Directed Randomization};
+    \node[taxleaf, draw=red!65!black, fill=red!10, text=red!65!black] (tr) at (-0.80, -1.05) {True Randomization};
+
+    \draw[arr] (fv.south) -- ++(0,-0.26) -| (dt.north);
+    \draw[arr] (fv.south) -- ++(0,-0.26) -| (rt.north);
+    \draw[arr] (rt.south) -- ++(0,-0.28) -| (dr.north);
+    \draw[arr] (rt.south) -- ++(0,-0.28) -| (tr.north);
+
+    \node[font=\scriptsize, align=center, text=black!75] at (-6.25, -0.35) {Predefined vectors\\Fast initial bring-up};
+    \node[font=\scriptsize, align=center, text=green!40!black] at (-4.25, -1.68) {Constrained \& weighted\\Focused legal space};
+    \node[font=\scriptsize, align=center, text=red!65!black] at (-0.80, -1.68) {Unconstrained space\\Legal + illegal stress};
+
+    % Divider
+    \draw[dashed, gray!65] (0.95, -2.05) -- (0.95, 2.45);
+
+    % ===== (b) rand vs randc =====
+    \node[font=\sffamily\footnotesize\bfseries, text=bkblue] at (4.65, 2.30) {(b) \texttt{rand} vs. \texttt{randc} (\texttt{bit [1:0]}, 8 Calls)};
+
+    % Call index header
+    \node[anchor=east, font=\sffamily\scriptsize\bfseries, text=black!70] at (2.38, 1.68) {Call \#};
+    \foreach \i/\x in {1/2.75, 2/3.47, 3/4.19, 4/4.91, 5/5.63, 6/6.35, 7/7.07, 8/7.79} {
+        \node[font=\ttfamily\scriptsize, text=black!65] at (\x, 1.68) {\i};
+    }
+
+    % rand row
+    \node[anchor=east, font=\ttfamily\footnotesize\bfseries, text=bkblue] at (2.38, 1.08) {rand};
+    \foreach \v/\x in {2/2.75, 0/3.47, 2/4.19, 3/4.91, 3/5.63, 1/6.35, 0/7.07, 2/7.79} {
+        \node[cellr] at (\x, 1.08) {\v};
+    }
+    \draw[<->, thick, red!75!black] (2.75, 0.74) to[out=-30, in=-150] node[below=1pt, font=\scriptsize, text=red!75!black] {Early repeat (\texttt{2})} (4.19, 0.74);
+
+    % randc row
+    \node[anchor=east, font=\ttfamily\footnotesize\bfseries, text=green!45!black] at (2.38, -0.42) {randc};
+    \foreach \v/\x in {1/2.75, 3/3.47, 0/4.19, 2/4.91} {
+        \node[cellc1] at (\x, -0.42) {\v};
+    }
+    \foreach \v/\x in {2/5.63, 0/6.35, 1/7.07, 3/7.79} {
+        \node[cellc2] at (\x, -0.42) {\v};
+    }
+
+    \draw[decorate, decoration={brace, mirror, amplitude=4pt}, thick, green!45!black]
+        (2.43, -0.78) -- (5.21, -0.78) node[midway, below=4pt, align=center, font=\scriptsize\bfseries, text=green!40!black] {Cycle 1\\permutes \{0..3\}};
+    \draw[decorate, decoration={brace, mirror, amplitude=4pt}, thick, orange!80!black]
+        (5.33, -0.78) -- (8.11, -0.78) node[midway, below=4pt, align=center, font=\scriptsize\bfseries, text=orange!70!black] {Cycle 2\\new permutation};
+\end{tikzpicture}
+\caption{Phân loại phương pháp tạo stimulus kiểm chứng (a) và so sánh chuỗi giá trị sinh bởi từ khóa \texttt{rand} và \texttt{randc} trên biến 2-bit (b).}
+\label{fig:sv_random_methodology}
+\end{figure}
+
+\subsection{Random Variables (\texttt{rand}, \texttt{randc}), Callbacks \& \texttt{std::randomize()}}
+
+SystemVerilog tích hợp trực tiếp bộ giải ngẫu nhiên (\textit{constraint solver}) vào mô hình hướng đối tượng thông qua hai từ khóa khai báo thuộc tính và chu trình gọi hàm chuẩn:
+\begin{itemize}
+    \item \textbf{Từ khóa \texttt{rand} và \texttt{randc}}: Thuộc tính khai báo với \texttt{rand} được sinh theo phân phối đều tiêu chuẩn (một giá trị có thể xuất hiện lặp lại ngay ở lần gọi kế tiếp). Ngược lại, \texttt{randc} (\textit{random-cyclic}) sinh hoán vị vòng qua \textbf{toàn bộ} các giá trị hợp lệ của biến rồi mới bắt đầu chu kỳ hoán vị mới mà không lặp sớm (Hình~\ref{fig:sv_random_methodology}b).
+    \item \textbf{Phương thức \texttt{randomize()} và Callbacks}: Khi gọi \texttt{obj.randomize()}, hệ thống thực thi tuần tự ba bước: (1) tự động gọi hàm \texttt{pre\_randomize()} (khởi tạo hoặc cấu hình điều kiện trước khi giải); (2) giải đồng thời các biến \texttt{rand}/\texttt{randc} và trả về \texttt{1} nếu thành công hoặc \texttt{0} nếu mâu thuẫn ràng buộc; (3) nếu thành công, tự động gọi \texttt{post\_randomize()} để tính toán các trường dẫn xuất (như parity, CRC) hoặc in thông tin theo dõi. Lưu ý hai hàm callback có kiểu trả về \texttt{void} và người dùng luôn cần kiểm tra giá trị trả về của \texttt{randomize()}.
+    \item \textbf{Scope Randomization (\texttt{std::randomize()})}: Khi cần ngẫu nhiên hóa nhanh các biến cục bộ bên trong \texttt{module}, \texttt{task} hoặc \texttt{function} mà không muốn định nghĩa một \texttt{class} riêng, hàm \texttt{std::randomize(var1, var2, ...)} (có thể gọi tắt là \texttt{randomize(...)} ở phạm vi module và kết hợp mệnh đề \texttt{with \{...\}}) sẽ gán giá trị ngẫu nhiên trực tiếp cho danh sách biến truyền vào.
+\end{itemize}
+
+\begin{lstlisting}[language=SystemVerilog, caption={Chu trình \texttt{pre\_randomize()}/\texttt{post\_randomize()} trong lớp và hàm \texttt{std::randomize()}.}]
+class bus_item;
+  rand  bit [7:0] payload;      // Uniform random: values may repeat early
+  randc bit [1:0] ch_id;        // Cyclic random: exhausts 0..3 per cycle
+        bit       parity;       // Non-rand derived field
+
+  function void pre_randomize();
+    parity = 1'b0;              // Reset state prior to solver execution
+  endfunction
+
+  function void post_randomize();
+    parity = ^payload;          // Compute even parity after solving payload
+  endfunction
+endclass
+
+module tb_random_basic;
+  initial begin
+    bus_item item = new();
+    int unsigned gap_cycles;
+
+    repeat (4) begin
+      if (!item.randomize())    // Always check solver return status (1/0)
+        $fatal(1, "Object randomization failed!");
+      $display("ch=%0d data=0x%02h par=%0b",
+               item.ch_id, item.payload, item.parity);
+    end
+
+    // Scope randomization of a plain variable without defining a class
+    if (!std::randomize(gap_cycles) with { gap_cycles inside {[1:8]}; })
+      $error("Scope std::randomize failed!");
+    $display("Inter-packet gap = %0d cycles", gap_cycles);
+  end
+endmodule
+\end{lstlisting}
+
+\subsection{Procedural Random Constructs (\texttt{randcase}, \texttt{\$urandom}) \& Random Stability}
+
+Bên cạnh ngẫu nhiên hóa theo đối tượng, SystemVerilog cung cấp cấu trúc rẽ nhánh theo trọng số \texttt{randcase} và nhóm hàm hệ thống sinh số nguyên giả ngẫu nhiên (Bảng~\ref{tab:sv_random_sysfuncs}):
+\begin{itemize}
+    \item \textbf{Cấu trúc \texttt{randcase}}: Chọn thực thi ngẫu nhiên một nhánh dựa trên biểu thức trọng số nguyên không âm đặt trước dấu hai chấm. Nếu có $n$ nhánh với trọng số $w_1, w_2, \dots, w_n$, xác suất chọn nhánh thứ $i$ là:
+    \[
+        P(\text{branch } i) = \frac{w_i}{\sum_{k=1}^{n} w_k}
+    \]
+    Nhánh có trọng số bằng \texttt{0} sẽ không bao giờ được chọn; nếu toàn bộ trọng số đều bằng \texttt{0}, không nhánh nào thực thi và trình mô phỏng phát cảnh báo lúc chạy.
+    \item \textbf{Random Stability \& Seeding}: Bộ sinh số giả ngẫu nhiên (\textit{PRNG}) của SystemVerilog hoàn toàn tất định theo hạt giống khởi tạo (\textit{seed}). Giữ nguyên \textit{seed} giúp tái hiện chính xác 100\% chuỗi sự kiện gây lỗi để gỡ lỗi (\textit{reproducible debugging}), trong khi thay đổi \textit{seed} từ dòng lệnh (ví dụ \texttt{vsim -sv\_seed <N>} trên QuestaSim hoặc \texttt{simv +ntb\_random\_seed=<N>} trên Synopsys VCS) giúp mở rộng độ phủ qua nhiều lần chạy hồi quy (\textit{regression}) mà không cần biên dịch lại mã nguồn.
+\end{itemize}
+
+\begin{table}[H]
+\centering
+\caption{Các hàm hệ thống sinh số ngẫu nhiên thủ tục trong SystemVerilog.}
+\label{tab:sv_random_sysfuncs}
+\setlength{\tabcolsep}{6pt}
+\renewcommand{\arraystretch}{1.22}
+\begin{tabular}{|>{\raggedright\arraybackslash}p{5.8cm}|p{2.9cm}|p{6.5cm}|}
+\hline
+\textbf{System Function} & \textbf{Return Type} & \textbf{Đặc điểm hoạt động} \\ \hline
+\texttt{\$random([seed])} & \texttt{signed [31:0]} & Sinh số nguyên 32-bit \textbf{có dấu} (kế thừa từ chuẩn cũ, ít ưu tiên hơn \texttt{\$urandom} trong testbench OOP). \\ \hline
+\texttt{\$urandom([seed])} & \texttt{int unsigned} & Sinh số nguyên 32-bit \textbf{không dấu} phân phối đều, tuân thủ cơ chế ổn định hạt giống luồng (\textit{thread stability}). \\ \hline
+\texttt{\$urandom\_range(max, min=0)} & \texttt{int unsigned} & Sinh số không dấu nằm trong đoạn \texttt{[min:max]}; nếu \texttt{min} bị lược bỏ thì mặc định bằng \texttt{0} (tự đảo nếu \texttt{min > max}). \\ \hline
+\end{tabular}
+\end{table}
+
+\begin{lstlisting}[language=SystemVerilog, caption={Điều phối kịch bản theo trọng số với \texttt{randcase} và hàm \texttt{\$urandom\_range()}.}]
+task automatic drive_weighted_op();
+  int unsigned wait_clk = $urandom_range(5, 1); // Unsigned random in [1:5]
+
+  randcase
+    50 : $display("[t=%0t] READ  op (P = 50/100)", $time);
+    40 : $display("[t=%0t] WRITE op (P = 40/100)", $time);
+    10 : $display("[t=%0t] RESET op (P = 10/100)", $time);
+     0 : $display("DISABLED branch: weight 0 never executes");
+  endcase
+  #(wait_clk * 10ns);
+endtask
+\end{lstlisting}
+
+% =========================================================================
+% 1.16 CONSTRAINT BLOCKS AND DYNAMIC CONTROL
+% =========================================================================
+\section{Constraint Blocks and Dynamic Control}
+
+\subsection{Constraint Blocks, Inheritance, \texttt{inside} \& \texttt{dist}}
+
+Khối \texttt{constraint} định nghĩa các biểu thức quan hệ khai báo (\textit{declarative relational expressions}, dùng \texttt{==}, \texttt{!=}, \texttt{<}, \texttt{<=}, \texttt{>}, \texttt{>=} thay vì phép gán thủ tục \texttt{=}) mà bộ giải (\textit{solver}) phải thỏa mãn đồng thời khi gọi \texttt{randomize()}:
+\begin{itemize}
+    \item \textbf{Constraint Inheritance \& Overriding}: Lớp dẫn xuất (\texttt{extends}) tự động kế thừa mọi khối \texttt{constraint} của lớp cha. Nếu lớp con khai báo khối ràng buộc mang \textbf{tên mới}, ràng buộc đó được \textbf{cộng thêm} (kết hợp logic AND) vào tập ràng buộc hiện có; nếu trùng \textbf{cùng tên} với khối ràng buộc ở lớp cha, định nghĩa mới sẽ \textbf{ghi đè} (\textit{override}) hoàn toàn khối ràng buộc cũ (Hình~\ref{fig:sv_constraint_dist}a).
+    \item \textbf{Toán tử tập hợp \texttt{inside}}: Ràng buộc \texttt{var inside \{val, [low:high], arr\};} giới hạn biến nhận giá trị thuộc danh sách rời rạc, đoạn liên tục hoặc mảng với xác suất đồng đều; có thể phủ định bằng \texttt{!(var inside \{...\})} để loại trừ tập giá trị cấm.
+    \item \textbf{Phân phối có trọng số \texttt{dist} (\texttt{:=} vs. \texttt{:/})}: Điều chỉnh tần suất xuất hiện cho biến \texttt{rand} (không áp dụng cho \texttt{randc}; nếu lược bỏ trọng số thì mặc định là \texttt{:= 1}, trọng số \texttt{0} loại bỏ giá trị đó). Hai toán tử gán trọng số khác nhau cốt lõi khi áp dụng lên một đoạn \texttt{[low:high]} gồm $k$ phần tử (Hình~\ref{fig:sv_constraint_dist}b):
+    \begin{itemize}
+        \item \texttt{range := w}: Gán trọng số $w$ cho \textbf{từng giá trị riêng lẻ} trong đoạn (tổng trọng số của đoạn là $k \times w$).
+        \item \texttt{range :/ w}: \textbf{Chia đều} tổng trọng số $w$ cho toàn bộ $k$ phần tử trong đoạn (mỗi giá trị nhận trọng số $w / k$).
+    \end{itemize}
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    >=Stealth,
+    clsbox/.style={draw=black!80, thick, rounded corners=2.5pt, fill=gray!5},
+    citem/.style={draw=bkblue, thick, rounded corners=1.5pt, fill=bkblue!10, minimum width=5.55cm, minimum height=0.44cm, font=\ttfamily\scriptsize, text=bkblue},
+    cover/.style={draw=orange!80!black, thick, rounded corners=1.5pt, fill=orange!15, minimum width=5.55cm, minimum height=0.44cm, font=\ttfamily\scriptsize\bfseries, text=orange!65!black},
+    cadd/.style={draw=green!50!black, thick, rounded corners=1.5pt, fill=green!13, minimum width=5.55cm, minimum height=0.44cm, font=\ttfamily\scriptsize\bfseries, text=green!40!black},
+    wbox1/.style={draw=bkblue, thick, rounded corners=1.5pt, fill=cyan!16, minimum width=1.45cm, minimum height=0.66cm, align=center, font=\ttfamily\scriptsize, text=bkblue},
+    wbox2/.style={draw=orange!80!black, thick, rounded corners=1.5pt, fill=orange!16, minimum width=1.45cm, minimum height=0.66cm, align=center, font=\ttfamily\scriptsize, text=orange!65!black}
+]
+    % ===== (a) Constraint Inheritance & Overriding =====
+    \node[font=\sffamily\footnotesize\bfseries, text=bkblue] at (-4.30, 2.72) {(a) Constraint Inheritance \& Overriding};
+
+    % Base class
+    \draw[clsbox] (-7.45, 0.85) rectangle (-1.15, 2.38);
+    \node[anchor=north west, font=\ttfamily\scriptsize\bfseries, text=black!85] at (-7.35, 2.33) {class BasePkt;};
+    \node[citem] at (-4.30, 1.62) {c\_addr \{ addr < 16'h1000; \}};
+    \node[citem] at (-4.30, 1.10) {c\_len  \{ len inside \{[4:64]\}; \}};
+
+    % Extends arrow
+    \draw[->, very thick, draw=bkblue] (-4.30, 0.81) -- node[right=3pt, font=\ttfamily\scriptsize\bfseries, text=bkblue] {extends} (-4.30, 0.28);
+
+    % Derived class
+    \draw[clsbox] (-7.45, -2.18) rectangle (-1.15, 0.24);
+    \node[anchor=north west, font=\ttfamily\scriptsize\bfseries, text=black!85] at (-7.35, 0.19) {class ShortPkt extends BasePkt;};
+    \node[citem] at (-4.30, -0.50) {Inherited: c\_addr (active)};
+    \node[cover] at (-4.30, -1.08) {Same name -> Overrides c\_len \{[4:16]\}};
+    \node[cadd]  at (-4.30, -1.66) {New name  -> Adds c\_align \{addr[1:0]==0\}};
+
+    % Divider
+    \draw[dashed, gray!65] (-0.55, -2.25) -- (-0.55, 2.80);
+
+    % ===== (b) dist := vs :/ =====
+    \node[font=\sffamily\footnotesize\bfseries, text=bkblue] at (3.85, 2.72) {(b) Weighted \texttt{dist}: \texttt{:=} vs. \texttt{:/}};
+
+    % Top: := operator
+    \node[anchor=west, font=\ttfamily\scriptsize\bfseries, text=bkblue] at (-0.15, 1.95) {v dist \{ 0 := 2, [1:3] := 3 \}  (Sum = 11)};
+    \node[wbox1] at (0.80, 1.22) {v = 0\\w=2 (2/11)};
+    \node[wbox1, fill=bkblue!18] at (2.80, 1.22) {v = 1\\w=3 (3/11)};
+    \node[wbox1, fill=bkblue!18] at (4.80, 1.22) {v = 2\\w=3 (3/11)};
+    \node[wbox1, fill=bkblue!18] at (6.80, 1.22) {v = 3\\w=3 (3/11)};
+    \node[font=\scriptsize\itshape, text=bkblue] at (4.80, 0.62) {\texttt{:=} assigns weight \texttt{3} to \textbf{each} value in \texttt{[1:3]}};
+
+    % Bottom: :/ operator
+    \node[anchor=west, font=\ttfamily\scriptsize\bfseries, text=orange!70!black] at (-0.15, -0.15) {v dist \{ 0 := 2, [1:3] :/ 3 \}  (Sum = 5)};
+    \node[wbox2, fill=cyan!14, draw=bkblue, text=bkblue] at (0.80, -0.88) {v = 0\\w=2 (2/5)};
+    \node[wbox2] at (2.80, -0.88) {v = 1\\w=1 (1/5)};
+    \node[wbox2] at (4.80, -0.88) {v = 2\\w=1 (1/5)};
+    \node[wbox2] at (6.80, -0.88) {v = 3\\w=1 (1/5)};
+    \node[font=\scriptsize\itshape, text=orange!70!black] at (4.80, -1.52) {\texttt{:/} divides weight \texttt{3} \textbf{equally} across \texttt{[1:3]} ($3/3 = 1$)};
+\end{tikzpicture}
+\caption{Cơ chế kế thừa/ghi đè khối \texttt{constraint} (a) và sự khác biệt xác suất giữa hai toán tử phân phối \texttt{:=} và \texttt{:/} trong \texttt{dist} (b).}
+\label{fig:sv_constraint_dist}
+\end{figure}
+
+\begin{lstlisting}[language=SystemVerilog, caption={Kế thừa/ghi đè ràng buộc, toán tử tập hợp \texttt{inside} và phân phối \texttt{dist}.}]
+class BasePkt;
+  rand bit [15:0] addr;
+  rand bit [7:0]  len;
+  rand bit [1:0]  prio;
+
+  constraint c_addr { !(addr inside {[16'hFF00:16'hFFFF]}); } // Exclude IO
+  constraint c_len  { len inside {4, 8, [16:64]}; }           // Set/range
+  constraint c_prio { prio dist { 0 := 40, [1:3] :/ 60 }; }   // 40%,20%x3
+endclass
+
+class ShortPkt extends BasePkt;
+  constraint c_len   { len inside {[4:16]}; }  // Same name -> OVERRIDES
+  constraint c_align { addr[1:0] == 2'b00;  }  // New name  -> ADDS rule
+endclass
+\end{lstlisting}
+
+\subsection{Conditional (\texttt{->}, \texttt{if-else}) \& Iterative (\texttt{foreach}) Constraints}
+
+Để biểu diễn sự phụ thuộc động giữa các trường cấu hình và mảng dữ liệu có kích thước thay đổi, SystemVerilog hỗ trợ hai nhóm ràng buộc nâng cao:
+\begin{itemize}
+    \item \textbf{Conditional Constraints (\texttt{->} \& \texttt{if-else})}: Toán tử kéo theo \texttt{expr -> constraint\_set} tương đương với khối điều kiện \texttt{if (expr) constraint\_set}. Lưu ý quan trọng về cú pháp: khi gom nhóm nhiều biểu thức bên trong \texttt{->} hoặc \texttt{if-else}, bắt buộc dùng cặp ngoặc nhọn \texttt{\{...\}}, \textbf{tuyệt đối không} dùng \texttt{begin...end}. Ngoài ra, bộ giải xử lý hai chiều (\textit{bidirectional solving}) đồng thời cho mọi biến liên quan (có thể định hướng thứ tự phân phối bằng \texttt{solve a before b;} khi cần tránh lệch xác suất).
+    \item \textbf{Iterative Constraints (\texttt{foreach}) \& Dynamic Array Sizing}: Vòng lặp \texttt{foreach (arr[i])} tự động duyệt qua mọi chỉ số hợp lệ của mảng cố định, mảng động, hàng đợi hoặc mảng liên kết để áp đặt điều kiện lên từng phần tử (kết hợp từ khóa \texttt{unique \{arr\};} nếu yêu cầu các phần tử đôi một khác nhau). Đặc biệt với mảng động (\texttt{dynamic array}) hoặc \texttt{queue}, việc ràng buộc thuộc tính \texttt{arr.size()} giúp \texttt{randomize()} tự động cấp phát vùng nhớ đúng kích thước vừa giải trước khi sinh giá trị cho các phần tử.
+\end{itemize}
+
+\begin{lstlisting}[language=SystemVerilog, caption={Ràng buộc điều kiện (\texttt{->}, \texttt{if-else}), cấp phát mảng động và lặp \texttt{foreach}.}]
+class BurstFrame;
+  typedef enum bit [1:0] {SINGLE, SHORT_B, LONG_B} mode_e;
+  rand mode_e     mode;
+  rand bit [7:0]  data[];           // Dynamic array allocated by solver
+  rand bit [3:0]  tag_id[4];
+
+  constraint c_mode_size {
+    (mode == SINGLE) -> (data.size() == 1);     // Implication operator (->)
+    if (mode == SHORT_B) {                      // Braces {}, NOT begin..end!
+      data.size() inside {[2:4]};
+    } else if (mode == LONG_B) {
+      data.size() inside {[8:16]};
+    }
+  }
+
+  constraint c_elements {
+    unique { tag_id };                      // Distinct IDs in tag_id[0:3]
+    foreach (data[i]) {
+      data[i] != 8'h00;                     // Non-zero bytes
+      (i > 0) -> (data[i] > data[i-1]);     // Strictly ascending payload
+    }
+  }
+endclass
+\end{lstlisting}
+
+\subsection{Inline Constraints (\texttt{with}) \& Dynamic Control (\texttt{rand\_mode}, \texttt{constraint\_mode})}
+
+Trong kịch bản kiểm chứng thực tế, kỹ sư thường cần tinh chỉnh cục bộ giá trị sinh hoặc tạm thời tắt một số luật hợp lệ để tiêm lỗi (\textit{error injection}) mà không phải tạo hàng loạt lớp dẫn xuất mới (Bảng~\ref{tab:sv_dynamic_rand_ctrl}):
+\begin{itemize}
+    \item \textbf{Inline Constraints (\texttt{randomize() with \{...\}})}: Cho phép bổ sung các ràng buộc tức thời ngay tại dòng gọi \texttt{obj.randomize() with \{...\};}. Các biểu thức bên trong mệnh đề \texttt{with} được giải \textbf{song song} (kết hợp AND) với toàn bộ ràng buộc đang bật bên trong lớp; nếu mâu thuẫn với ràng buộc nội tại của lớp, hàm \texttt{randomize()} sẽ thất bại và trả về \texttt{0} (khi tên biến cục bộ bên ngoài trùng tên thuộc tính của \texttt{obj}, dùng tiền tố \texttt{local::} để trỏ về biến của phạm vi gọi).
+    \item \textbf{Điều khiển động \texttt{rand\_mode()} và \texttt{constraint\_mode()}}: Cho phép bật (\texttt{1}, mặc định) hoặc tắt (\texttt{0}) tính ngẫu nhiên của từng biến \texttt{rand}/\texttt{randc} cũng như hiệu lực của từng khối \texttt{constraint} ngay trong thời gian chạy mô phỏng (\textit{runtime}).
+\end{itemize}
+
+\begin{table}[H]
+\centering
+\caption{Phương thức điều khiển động biến ngẫu nhiên và khối ràng buộc lúc chạy.}
+\label{tab:sv_dynamic_rand_ctrl}
+\setlength{\tabcolsep}{6pt}
+\renewcommand{\arraystretch}{1.22}
+\begin{tabular}{|>{\raggedright\arraybackslash}p{6.25cm}|p{2.35cm}|p{6.60cm}|}
+\hline
+\textbf{Built-in Method} & \textbf{Call Form} & \textbf{Cơ chế tác động trong mô phỏng} \\ \hline
+\texttt{obj[.var].rand\_mode(bit)} & \texttt{Task} & \texttt{0}: Đóng băng biến \texttt{rand}/\texttt{randc} thành biến trạng thái thường (giữ nguyên giá trị hiện tại); \texttt{1}: Bật lại ngẫu nhiên hóa. Nếu lược bỏ \texttt{.var}, áp dụng cho \textbf{mọi} biến \texttt{rand} trong \texttt{obj}. Gọi lên biến không phải \texttt{rand} sẽ báo lỗi biên dịch. \\ \hline
+\texttt{obj.var.rand\_mode()} & \texttt{Function} & Trả về trạng thái hoạt động hiện tại (\texttt{1} = active, \texttt{0} = inactive) của biến ngẫu nhiên \texttt{var}. \\ \hline
+\texttt{obj[.c].constraint\_mode(bit)} & \texttt{Task} & \texttt{0}: Vô hiệu hóa khối ràng buộc \texttt{c} (hoặc toàn bộ ràng buộc trong \texttt{obj} nếu bỏ \texttt{.c}), rất hữu ích khi tiêm gói tin lỗi; \texttt{1}: Kích hoạt lại ràng buộc. \\ \hline
+\texttt{obj.c.constraint\_mode()} & \texttt{Function} & Trả về trạng thái bật/tắt hiện tại (\texttt{1} hoặc \texttt{0}) của khối ràng buộc \texttt{c}. \\ \hline
+\end{tabular}
+\end{table}
+
+\begin{lstlisting}[language=SystemVerilog, caption={Kết hợp \texttt{constraint\_mode()}, \texttt{rand\_mode()} và \texttt{randomize() with} để tiêm kịch bản đặc biệt.}]
+module tb_dynamic_ctrl;
+  initial begin
+    BasePkt pkt = new();
+    bit [7:0] target_len = 8'd128;          // Outside BasePkt::c_len
+
+    // 1. Freeze addr to fixed target & disable c_len for jumbo injection
+    pkt.addr = 16'h0400;
+    pkt.addr.rand_mode(0);                  // Freeze pkt.addr (state var)
+    pkt.c_len.constraint_mode(0);           // Disable [4,8,16:64] limit
+
+    // 2. Inline constraint using local:: to reference caller variable
+    if (!pkt.randomize() with { len == local::target_len; })
+      $fatal(1, "Randomization conflict!");
+
+    $display("Injected: addr=0x%04h (rand=%0b) len=%0d (c_len=%0b)",
+             pkt.addr, pkt.addr.rand_mode(),
+             pkt.len,  pkt.c_len.constraint_mode());
+  end
+endmodule
+\end{lstlisting}
+
+% =========================================================================
+% 1.17 SYSTEMVERILOG ASSERTIONS (SVA)
+% =========================================================================
+\section{SystemVerilog Assertions (SVA)}
+
+\subsection{SVA Overview \& Immediate Assertions}
+
+\textbf{SystemVerilog Assertions (SVA)} là cơ chế khai báo các đặc tả hành vi (\textit{design properties}) để tự động giám sát giao thức tín hiệu và bắt lỗi thiết kế ngay tại thời điểm vi phạm trong mô phỏng. Chuẩn SystemVerilog chia assertion thành hai nhóm (Bảng~\ref{tab:sv_sva_types}):
+
+\begin{table}[H]
+\centering
+\caption{Phân biệt Immediate Assertion và Concurrent Assertion trong SystemVerilog.}
+\label{tab:sv_sva_types}
+\setlength{\tabcolsep}{6pt}
+\renewcommand{\arraystretch}{1.22}
+\begin{tabular}{|p{3.9cm}|p{5.5cm}|p{5.8cm}|}
+\hline
+\textbf{Tiêu chí} & \textbf{Immediate Assertion} & \textbf{Concurrent Assertion} \\ \hline
+\textbf{Mô hình thời gian} & Phi thời gian (\textit{non-temporal}), kiểm tra tức thời tương tự lệnh \texttt{if}. & Chuỗi thời gian (\textit{temporal}), kiểm tra quan hệ tín hiệu qua nhiều chu kỳ xung nhịp. \\ \hline
+\textbf{Cơ chế lấy mẫu} & Đánh giá ngay giá trị hiện hành khi luồng thủ tục chạy qua (dễ nhạy cảm với \textit{glitch} nếu đặt ở mạch tổ hợp). & Lấy mẫu đồng bộ theo cạnh xung nhịp tại vùng \textit{Preponed} (loại bỏ hoàn toàn hiện tượng đua tín hiệu). \\ \hline
+\textbf{Vị trí đặt hợp lệ} & Bên trong khối thủ tục (\texttt{initial}, \texttt{always}, \texttt{task}, \texttt{function}). & Trực tiếp trong \texttt{module}, \texttt{interface}, \texttt{program} (hoặc gắn ngoài qua \texttt{bind}). \\ \hline
+\end{tabular}
+\end{table}
+
+Cú pháp \textbf{Immediate Assertion} hỗ trợ khối hành động \textit{pass/fail} tùy chọn: \texttt{assert (expr) <pass\_stmt> else <fail\_stmt>;}. Khi điều kiện sai và người dùng không chỉ định nhánh \texttt{else}, trình mô phỏng tự động xuất thông báo lỗi mức \texttt{\$error} (trên QuestaSim có thể thêm cờ \texttt{vsim -assertdebug} để truy vết chi tiết biểu thức gây lỗi).
+
+\begin{lstlisting}[language=SystemVerilog, caption={Sử dụng Immediate Assertion kiểm tra điều kiện thủ tục tức thời.}]
+module tb_immediate_sva;
+  initial begin
+    int unsigned fifo_cnt = 18;
+    int unsigned MAX_DEPTH = 16;
+
+    // Evaluated immediately when procedural execution reaches this line
+    a_fifo_no_overflow: assert (fifo_cnt <= MAX_DEPTH)
+      else $error("FIFO overflow: cnt=%0d > max=%0d", fifo_cnt, MAX_DEPTH);
+  end
+endmodule
+\end{lstlisting}
+
+\subsection{Concurrent Assertions: \texttt{\#\#N} Delay, \texttt{sequence}, \texttt{property} \& Implication}
+
+Một \textbf{Concurrent Assertion} hoàn chỉnh được xây dựng phân lớp từ thấp lên cao (Hình~\ref{fig:sv_sva_timing}a) kết hợp toán tử trễ chu kỳ \texttt{\#\#N} (hoặc khoảng chu kỳ \texttt{\#\#[m:n]}):
+\begin{enumerate}
+    \item \textbf{Khối \texttt{sequence}}: Đóng gói một chuỗi sự kiện Boolean nối tiếp qua các cạnh xung nhịp, ví dụ \texttt{req \#\#1 ack \#\#1 !req} biểu diễn \texttt{req} tích cực ở cạnh xung hiện tại, \texttt{ack} lên \texttt{1} ở cạnh kế tiếp và \texttt{req} hạ xuống \texttt{0} ở cạnh tiếp theo.
+    \item \textbf{Khối \texttt{property}}: Kết hợp một hoặc nhiều \texttt{sequence} cùng sự kiện xung nhịp lấy mẫu \texttt{@(posedge clk)}, điều kiện hủy khi reset \texttt{disable iff (!rst\_n)} và toán tử kéo theo (\textit{implication}).
+    \item \textbf{Verification Directives}: Kích hoạt kiểm tra bằng \texttt{assert property} (bắt lỗi vi phạm), \texttt{cover property} (ghi nhận độ phủ kịch bản giao thức) hoặc \texttt{assume property} (ràng buộc ngõ vào cho kiểm chứng hình thức).
+\end{enumerate}
+
+Nếu kiểm tra trực tiếp một \texttt{sequence} trần không có điều kiện kích hoạt, trình mô phỏng sẽ khởi chạy kiểm tra ở \textbf{mọi cạnh xung nhịp} và báo lỗi giả ngay khi bus đang rỗi (\texttt{req == 0}). Để chỉ kích hoạt đánh giá khi vế tiền đề (\textit{antecedent}) khớp, SVA cung cấp hai toán tử kéo theo (Hình~\ref{fig:sv_sva_timing}b):
+\begin{itemize}
+    \item \textbf{Overlapping Implication (\texttt{|->})}: Khi tiền đề khớp tại cạnh xung $T_k$, vế hệ quả (\textit{consequent}) được bắt đầu đánh giá \textbf{ngay tại chính cạnh xung $T_k$ đó}.
+    \item \textbf{Non-Overlapping Implication (\texttt{|=>})}: Khi tiền đề khớp tại cạnh xung $T_k$, vế hệ quả được đánh giá bắt đầu từ \textbf{cạnh xung kế tiếp $T_{k+1}$} (tương đương \texttt{|-> \#\#1}).
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    >=Stealth,
+    layer/.style={draw=bkblue, thick, rounded corners=2.5pt, fill=bkblue!10, minimum width=4.65cm, minimum height=0.56cm, align=center, font=\sffamily\scriptsize\bfseries, text=bkblue},
+    arr/.style={->, thick, draw=bkblue}
+]
+    % ===== (a) SVA Layered Architecture =====
+    \node[font=\sffamily\footnotesize\bfseries, text=bkblue] at (-5.10, 2.50) {(a) Layered SVA Architecture};
+
+    \node[layer, fill=gray!12, draw=black!75, text=black!85] (b1) at (-5.10, -1.55) {1. Boolean Expr (\texttt{req \&\& !busy})};
+    \node[layer, fill=cyan!14]   (b2) at (-5.10, -0.45) {2. \texttt{sequence} (\texttt{\#\#N}, \texttt{[*n]})};
+    \node[layer, fill=orange!15, draw=orange!80!black, text=orange!65!black] (b3) at (-5.10, 0.65) {3. \texttt{property} (\texttt{@clk}, \texttt{|->}, \texttt{|=>})};
+    \node[layer, fill=green!14, draw=green!50!black, text=green!40!black]    (b4) at (-5.10, 1.75) {4. \texttt{assert / cover property}};
+
+    \draw[arr] (b1.north) -- (b2.south);
+    \draw[arr] (b2.north) -- (b3.south);
+    \draw[arr] (b3.north) -- (b4.south);
+
+    % Divider
+    \draw[dashed, gray!65] (-2.30, -2.05) -- (-2.30, 2.65);
+
+    % ===== (b) Implication Timing Waveform =====
+    \node[font=\sffamily\footnotesize\bfseries, text=bkblue] at (2.95, 2.50) {(b) Timing of \texttt{|->} (Same Tick) vs. \texttt{|=>} (Next Tick)};
+
+    % Vertical clock sample grid lines at rising edges: x = -0.7, 0.9, 2.5, 4.1, 5.7, 7.3
+    \foreach \t/\x in {T1/-0.70, T2/0.90, T3/2.50, T4/4.10, T5/5.70} {
+        \draw[dotted, gray!65, thick] (\x, -1.90) -- (\x, 2.05);
+        \node[font=\ttfamily\scriptsize\bfseries, text=black!70] at (\x, 2.16) {\t};
+    }
+
+    % CLK waveform (rising edges at -0.7, 0.9, 2.5, 4.1, 5.7)
+    \node[anchor=east, font=\ttfamily\scriptsize\bfseries, text=black!85] at (-1.15, 1.55) {clk};
+    \draw[thick, black!85] (-1.05, 1.35) -- (-0.70, 1.35) -- (-0.70, 1.75) -- (0.10, 1.75) -- (0.10, 1.35)
+        -- (0.90, 1.35) -- (0.90, 1.75) -- (1.70, 1.75) -- (1.70, 1.35)
+        -- (2.50, 1.35) -- (2.50, 1.75) -- (3.30, 1.75) -- (3.30, 1.35)
+        -- (4.10, 1.35) -- (4.10, 1.75) -- (4.90, 1.75) -- (4.90, 1.35)
+        -- (5.70, 1.35) -- (5.70, 1.75) -- (6.50, 1.75) -- (6.50, 1.35) -- (6.85, 1.35);
+
+    % REQ waveform (high before T2, low after T3 -> sampled 1 at T2, T3? Let's make 1-cycle pulse sampled HIGH at T2!)
+    % Rise at 0.25, fall at 1.85 -> at T1(-0.7)=0, T2(0.9)=1, T3(2.5)=0
+    \node[anchor=east, font=\ttfamily\scriptsize\bfseries, text=bkblue] at (-1.15, 0.72) {req};
+    \draw[very thick, bkblue] (-1.05, 0.52) -- (0.25, 0.52) -- (0.35, 0.95) -- (1.80, 0.95) -- (1.90, 0.52) -- (6.85, 0.52);
+    \fill[bkblue] (0.90, 0.95) circle (2.0pt);
+
+    % gnt_ov (Overlapping: req |-> gnt_ov -> must be 1 at T2!)
+    \node[anchor=east, font=\ttfamily\scriptsize\bfseries, text=green!45!black] at (-1.15, -0.22) {gnt\_ov};
+    \draw[very thick, green!45!black] (-1.05, -0.42) -- (0.25, -0.42) -- (0.35, 0.01) -- (1.80, 0.01) -- (1.90, -0.42) -- (6.85, -0.42);
+    \fill[green!45!black] (0.90, 0.01) circle (2.0pt);
+    \draw[->, thick, green!45!black] (0.90, 0.88) -- node[right=2pt, font=\ttfamily\scriptsize\bfseries, fill=white, inner sep=1pt] {|-> (T2)} (0.90, 0.10);
+
+    % ack_nx (Non-overlapping: req |=> ack_nx ##1 done -> ack_nx=1 at T3)
+    \node[anchor=east, font=\ttfamily\scriptsize\bfseries, text=orange!75!black] at (-1.15, -1.20) {ack\_nx};
+    \draw[very thick, orange!80!black] (-1.05, -1.40) -- (1.85, -1.40) -- (1.95, -0.97) -- (3.40, -0.97) -- (3.50, -1.40) -- (6.85, -1.40);
+    \fill[orange!80!black] (2.50, -0.97) circle (2.0pt);
+    \draw[->, thick, orange!80!black] (0.96, 0.88) to[out=-25, in=145] node[pos=0.62, above right=0pt, font=\ttfamily\scriptsize\bfseries, fill=white, inner sep=1pt] {|=> (T3)} (2.44, -0.90);
+
+    \node[font=\scriptsize\itshape, text=black!75] at (2.95, -1.85) {At \texttt{T1, T4, T5} (\texttt{req==0}): vacuous pass (no false error)};
+\end{tikzpicture}
+\caption{Kiến trúc phân lớp SVA (a) và giản đồ xung đối chiếu thời điểm đánh giá của \texttt{|->} (cùng chu kỳ \texttt{T2}) so với \texttt{|=>} (chu kỳ kế tiếp \texttt{T3}) (b).}
+\label{fig:sv_sva_timing}
+\end{figure}
+
+\subsection{Sampled-Value Functions (\texttt{\$stable}, \texttt{\$rose}) \& Protocol Checking}
+
+Để kiểm tra sự biến thiên trạng thái giữa chu kỳ hiện tại và các chu kỳ trước mà không cần viết máy trạng thái phụ trợ, SVA trang bị bộ hàm hệ thống lấy mẫu (\textit{sampled-value system functions}) cùng cơ chế gắn kết không xâm lấn \texttt{bind}:
+\begin{itemize}
+    \item \textbf{Nhóm hàm lấy mẫu lịch sử}: \texttt{\$rose(sig)} trả về \texttt{1} khi bit LSB chuyển từ \texttt{0} lên \texttt{1}; \texttt{\$fell(sig)} phát hiện cạnh xuống từ \texttt{1} về \texttt{0}; \texttt{\$stable(sig)} trả về \texttt{1} nếu giá trị biểu thức giữ nguyên không đổi so với chu kỳ xung nhịp liền trước; và \texttt{\$past(expr, N)} truy xuất giá trị đã lấy mẫu cách đó $N$ chu kỳ (mặc định $N=1$).
+    \item \textbf{Toán tử lặp \& Gắn kết \texttt{bind}}: Chuỗi dài được viết gọn bằng lặp liên tiếp \texttt{s[*n]} (\textit{consecutive}), lặp tới đích \texttt{s[->n]} (\textit{goto}) hoặc lặp không liên tiếp \texttt{s[=n]}; câu lệnh \texttt{bind <dut\_module> <sva\_checker> inst (.*);} cho phép gắn module chứa SVA vào bên trong RTL mà không cần chỉnh sửa mã nguồn thiết kế.
+\end{itemize}
+
+\begin{lstlisting}[language=SystemVerilog, caption={Kiểm tra giao thức truyền bus bằng Concurrent Assertion và hàm \texttt{\$stable()}.}]
+module bus_protocol_sva (
+  input logic        pclk, presetn,
+  input logic        psel, penable, pwrite, pready,
+  input logic [15:0] paddr,
+  input logic [31:0] pwdata
+);
+  // 1. Setup phase (psel=1, penable=0) transitions to Access next clk
+  property p_setup_to_access;
+    @(posedge pclk) disable iff (!presetn)
+    (psel && !penable) |=> (psel && penable);
+  endproperty
+
+  // 2. Address, write control & write data must remain stable during Access
+  property p_signals_stable_in_access;
+    @(posedge pclk) disable iff (!presetn)
+    (psel && penable) |-> ($stable(paddr) && $stable(pwrite) &&
+                           (!pwrite || $stable(pwdata)));
+  endproperty
+
+  a_setup_access : assert property (p_setup_to_access)
+    else $error("[SVA] Missing ENABLE cycle after SETUP phase!");
+  a_bus_stable   : assert property (p_signals_stable_in_access)
+    else $error("[SVA] Address/Data changed mid-transfer!");
+  c_write_done   : cover  property (@(posedge pclk)
+                                    psel && penable && pwrite && pready);
+endmodule
+\end{lstlisting}
+
+% =========================================================================
+% 1.18 FUNCTIONAL COVERAGE
+% =========================================================================
+\section{Functional Coverage}
+
+\subsection{Coverage Metrics, \texttt{covergroup}, \texttt{coverpoint} \& Bins}
+
+Độ phủ kiểm chứng (\textit{coverage}) là thước đo định lượng quyết định thời điểm kết thúc quá trình kiểm chứng (\textit{verification sign-off}), gồm hai nhóm bổ trợ chặt chẽ cho nhau:
+\begin{itemize}
+    \item \textbf{Code Coverage}: Do công cụ mô phỏng tự động trích xuất trực tiếp từ mã RTL (\textit{Line, Toggle, Branch, Condition, FSM coverage}) nhằm đo tỷ lệ dòng lệnh và nhánh phần cứng đã được kích hoạt, nhưng không thể phát hiện tính năng bị viết thiếu so với đặc tả.
+    \item \textbf{Functional Coverage (FC)}: Do kỹ sư kiểm chứng chủ động mô hình hóa dựa trên kế hoạch kiểm chứng (\textit{Verification Plan}) và các gói giao dịch (\textit{transactions}), xác nhận xem mọi kịch bản chức năng và giá trị biên yêu cầu đã thực sự xuất hiện trong mô phỏng hay chưa.
+\end{itemize}
+
+Trong SystemVerilog, mô hình độ phủ chức năng được đóng gói trong khối \texttt{covergroup}, bên trong chứa một hoặc nhiều \texttt{coverpoint} và \texttt{cross}. Một \texttt{covergroup} bắt buộc phải được khởi tạo bằng hàm \texttt{new()} mới bắt đầu thu thập dữ liệu, thông qua sự kiện xung nhịp khai báo sẵn (ví dụ \texttt{covergroup cg @(posedge valid);}) hoặc gọi tường minh phương thức dựng sẵn \texttt{cg\_inst.sample()}. Mỗi \texttt{coverpoint} chia miền giá trị lấy mẫu thành các ngăn chứa (\textit{bins}) theo Bảng~\ref{tab:sv_fc_bins} (nếu không khai báo tường minh, trình mô phỏng tự động tạo các ngăn \texttt{auto[...]} tối đa theo \texttt{auto\_bin\_max}, mặc định 64 ngăn).
+
+\begin{table}[H]
+\centering
+\caption{Phân loại các kiểu khai báo \texttt{bins} bên trong khối \texttt{coverpoint}.}
+\label{tab:sv_fc_bins}
+\setlength{\tabcolsep}{6pt}
+\renewcommand{\arraystretch}{1.22}
+\begin{tabular}{|>{\raggedright\arraybackslash}p{5.55cm}|p{9.65cm}|}
+\hline
+\textbf{Cú pháp khai báo Bin} & \textbf{Ý nghĩa và ảnh hưởng tới điểm độ phủ (Coverage \%)} \\ \hline
+\texttt{bins b = \{[0:63], 65\};} & Tạo \textbf{1 bin duy nhất}; đạt 100\% ngay khi bất kỳ giá trị nào trong tập xuất hiện ít nhất một lần. \\ \hline
+\texttt{bins b[] = \{[127:150], 200\};} & Tạo \textbf{mảng động các bin riêng biệt} cho từng giá trị rời rạc (ký hiệu \texttt{\$} đại diện biên cực đại/cực tiểu của kiểu dữ liệu, ví dụ \texttt{[1000:\$]}). \\ \hline
+\texttt{bins others[] = default;} & Gom mọi giá trị còn lại chưa liệt kê để quan sát chẩn đoán; \textbf{không} tính vào mẫu số phần trăm độ phủ. \\ \hline
+\texttt{ignore\_bins ib = \{130\};} & Loại trừ tường minh tập giá trị không cần đo khỏi phép tính độ phủ (\textit{excluded from coverage goal}). \\ \hline
+\texttt{illegal\_bins ilb = \{1023\};} & Loại trừ khỏi độ phủ đồng thời phát \textbf{báo lỗi runtime} ngay lập tức nếu giá trị cấm này xuất hiện. \\ \hline
+\end{tabular}
+\end{table}
+
+\begin{lstlisting}[language=SystemVerilog, caption={Định nghĩa \texttt{covergroup}, các dạng \texttt{bins}, \texttt{ignore\_bins} và \texttt{illegal\_bins}.}]
+module tb_coverpoint_bins;
+  bit [9:0] data;
+  bit       valid;
+
+  covergroup cg_data @(posedge valid);
+    cp_val: coverpoint data {
+      bins low      = {[0:63], 65};          // Single merged bin
+      bins mid[]    = {[127:135]};           // Separate bin per value
+      bins high     = {[1000:$]};            // $ = max value (1023)
+      ignore_bins  ib_130 = {130};           // Excluded from goal
+      illegal_bins bad    = {1023};          // Runtime error if sampled!
+      bins others[] = default;               // Unscored diagnostic bin
+    }
+  endgroup
+
+  cg_data cov_inst = new();                  // Must instantiate via new()
+endmodule
+\end{lstlisting}
+
+\subsection{Cross Coverage (\texttt{cross}), \texttt{binsof()} \& \texttt{intersect}}
+
+Khi cần xác nhận hai hay nhiều thuộc tính xảy ra \textbf{đồng thời} (ví dụ mọi tổ hợp giữa chế độ lệnh và vùng địa chỉ), từ khóa \texttt{cross} tạo tích Đề-các giữa các \texttt{coverpoint} hoặc biến (nếu truyền trực tiếp tên biến, SystemVerilog ngầm tạo \texttt{coverpoint} ẩn cho biến đó). Để gom nhóm hoặc lọc bớt các tổ hợp chéo không cần thiết, khối \texttt{cross} cung cấp hai công cụ chọn lọc (Hình~\ref{fig:sv_fc_cross_scb}a):
+\begin{itemize}
+    \item \textbf{\texttt{binsof(cp\_or\_bin)} \& \texttt{intersect \{...\}}}: Biểu thức \texttt{binsof(x) intersect \{y\}} chọn các bin của \texttt{x} có tập giá trị giao với khoảng \texttt{y} (thêm dấu \texttt{!} phía trước để lấy phần bù không giao nhau). Các điều kiện chọn có thể ghép nối bằng toán tử hợp \texttt{||} hoặc giao \texttt{\&\&}.
+    \item \textbf{Chỉ giữ lại User-Defined Crosspoints}: Mặc định, các ô tổ hợp chưa gán vào bin người dùng vẫn được giữ lại dưới dạng bin tự động (\texttt{<a4,b3>}, \dots). Kỹ sư có thể dùng \texttt{ignore\_bins} kết hợp \texttt{!binsof(...) intersect \{...\}} để loại bỏ toàn bộ tổ hợp ngoài vùng quan tâm, giữ cho tỷ lệ độ phủ phản ánh đúng các trường hợp mục tiêu.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    >=Stealth,
+    hdr/.style={draw=bkblue, thick, fill=bkblue!12, minimum width=1.18cm, minimum height=0.46cm, font=\ttfamily\scriptsize\bfseries, text=bkblue},
+    cell/.style={draw=black!65, fill=red!6, minimum width=1.18cm, minimum height=0.52cm, font=\ttfamily\scriptsize, text=black!85},
+    cellg/.style={draw=green!50!black, thick, fill=green!16, minimum width=1.18cm, minimum height=0.52cm, font=\ttfamily\scriptsize\bfseries, text=green!35!black},
+    blk/.style={draw=black!80, thick, rounded corners=2pt, fill=white, align=center, font=\sffamily\scriptsize\bfseries}
+]
+    % ===== (a) Cross-Product Matrix =====
+    \node[font=\sffamily\footnotesize\bfseries, text=bkblue] at (-4.35, 2.58) {(a) Cross Matrix \texttt{cp\_a x cp\_b} (\texttt{binsof})};
+
+    % Top headers a4..a1
+    \foreach \lbl/\x in {a4/-6.75, a3/-5.50, a2/-4.25, a1/-3.00} {
+        \node[hdr] at (\x, 1.82) {\lbl};
+    }
+    % Right headers b1..b4
+    \foreach \lbl/\y in {b1/1.12, b2/0.52, b3/-0.08, b4/-0.68} {
+        \node[hdr, minimum width=0.82cm] at (-1.75, \y) {\lbl};
+    }
+
+    % 4x4 Grid cells
+    \foreach \ca/\x in {a4/-6.75, a3/-5.50, a2/-4.25, a1/-3.00} {
+        \foreach \cb/\y in {b1/1.12, b2/0.52, b3/-0.08, b4/-0.68} {
+            \node[cell] (\ca\cb) at (\x, \y) {\ca x\cb};
+        }
+    }
+
+    % Highlight c2 (a2 column || b2 row) in green
+    \foreach \cb/\y in {b1/1.12, b2/0.52, b3/-0.08, b4/-0.68} {
+        \node[cellg] at (-4.25, \y) {a2x\cb};
+    }
+    \foreach \ca/\x in {a4/-6.75, a3/-5.50, a1/-3.00} {
+        \node[cellg] at (\x, 0.52) {\ca xb2};
+    }
+
+    % Highlight c1 outline around column a1
+    \draw[very thick, red!75!black, rounded corners=2pt] (-3.62, -0.98) rectangle (-2.38, 1.42);
+    \node[font=\ttfamily\scriptsize\bfseries, text=red!75!black] (lbl_c1) at (-1.75, 1.82) {c1};
+    \draw[->, thick, red!75!black] (lbl_c1.south west) -- (-2.42, 1.38);
+
+    % Highlight c3 ellipse inside a1xb4
+    \draw[very thick, bkblue, fill=cyan!25, rounded corners=4pt] (-3.54, -0.91) rectangle (-2.46, -0.45);
+    \node[font=\ttfamily\scriptsize\bfseries, text=bkblue] at (-3.00, -0.68) {a1xb4};
+
+    % Bottom annotations for c2 & c3
+    \node[font=\ttfamily\scriptsize\bfseries, text=green!40!black] (lbl_c2) at (-5.35, -1.52) {c2: a2 || b2 (7 pairs)};
+    \draw[->, thick, green!45!black] (lbl_c2.north) -- (-4.25, -0.98);
+
+    \node[font=\ttfamily\scriptsize\bfseries, text=bkblue] (lbl_c3) at (-2.45, -1.52) {c3: a1 \&\& b4};
+    \draw[->, thick, bkblue] (lbl_c3.north) -- (-2.95, -0.93);
+
+    % Divider
+    \draw[dashed, gray!65] (-0.95, -1.95) -- (-0.95, 2.62);
+
+    % ===== (b) Covergroup in Scoreboard & UCDB Merge =====
+    \node[font=\sffamily\footnotesize\bfseries, text=bkblue] at (3.65, 2.58) {(b) OOP \texttt{covergroup} in Scoreboard \& Merge};
+
+    % Env box (top right)
+    \draw[draw=red!65!black, thick, rounded corners=2.5pt, fill=red!4] (-0.55, 0.05) rectangle (6.15, 2.22);
+    \node[anchor=north west, font=\ttfamily\scriptsize\bfseries, text=red!65!black] at (-0.45, 2.17) {env};
+
+    % Scoreboard inside env
+    \draw[draw=green!45!black, thick, rounded corners=2pt, fill=green!12] (-0.30, 0.20) rectangle (2.35, 1.82);
+    \node[anchor=north west, font=\ttfamily\scriptsize\bfseries, text=green!35!black] at (-0.22, 1.77) {scoreboard};
+    \node[blk, draw=bkblue, fill=cyan!16, text=bkblue, minimum width=1.95cm, minimum height=0.40cm] at (1.02, 1.06) {checker};
+    \node[blk, draw=orange!80!black, fill=orange!18, text=orange!65!black, minimum width=1.95cm, minimum height=0.42cm] at (1.02, 0.50) {covergroup};
+
+    % Monitor & Driver
+    \node[blk, minimum width=1.85cm, minimum height=0.52cm] (mon) at (4.95, 1.42) {monitor};
+    \node[blk, minimum width=1.85cm, minimum height=0.52cm] (drv) at (4.95, 0.48) {driver};
+    \draw[->, thick, bkblue] (mon.west) -- node[above, font=\ttfamily\tiny\bfseries, text=bkblue] {m2s\_mb} (2.35, 1.42);
+
+    % IF & DUT
+    \node[blk, fill=yellow!20, draw=orange!75!black, minimum width=0.52cm, minimum height=1.72cm] (ifb) at (6.72, 1.00) {\rotatebox{90}{\texttt{IF}}};
+    \node[blk, fill=gray!20, minimum width=0.92cm, minimum height=1.72cm] (dut) at (7.75, 1.00) {DUT};
+    \draw[<->, thick] (ifb.east) -- (dut.west);
+    \draw[->, thick] (ifb.west |- mon.east) -- (mon.east);
+    \draw[->, thick] (drv.east) -- (ifb.west |- drv.east);
+
+    % Bottom right: UCDB Merge pipeline
+    \node[blk, fill=cyan!12, draw=bkblue, font=\ttfamily\tiny\bfseries, minimum width=1.65cm, minimum height=0.42cm] (u1) at (0.35, -0.58) {test1.ucdb};
+    \node[blk, fill=cyan!12, draw=bkblue, font=\ttfamily\tiny\bfseries, minimum width=1.65cm, minimum height=0.42cm] (u2) at (0.35, -1.12) {test2.ucdb};
+    \node[blk, fill=cyan!12, draw=bkblue, font=\ttfamily\tiny\bfseries, minimum width=1.65cm, minimum height=0.42cm] (u3) at (0.35, -1.66) {testN.ucdb};
+
+    \node[blk, fill=orange!16, draw=orange!80!black, text=orange!65!black, minimum width=1.95cm, minimum height=0.68cm] (mrg) at (3.35, -1.12) {Merge FC\\(\texttt{vcover})};
+    \node[blk, fill=green!16, draw=green!50!black, text=green!35!black, minimum width=2.25cm, minimum height=0.68cm] (outu) at (6.65, -1.12) {merged.ucdb\\(Total FC \%)};
+
+    \draw[->, thick, bkblue] (u1.east) -- (mrg.west);
+    \draw[->, thick, bkblue] (u2.east) -- (mrg.west);
+    \draw[->, thick, bkblue] (u3.east) -- (mrg.west);
+    \draw[->, very thick, green!45!black] (mrg.east) -- (outu.west);
+\end{tikzpicture}
+\vspace{-2.5mm}
+\caption{Ma trận tổ hợp \texttt{cross} sử dụng \texttt{binsof}/\texttt{intersect} (a) và kiến trúc nhúng \texttt{covergroup} trong \texttt{scoreboard} kết hợp gộp cơ sở dữ liệu độ phủ hồi quy (b).}
+\label{fig:sv_fc_cross_scb}
+\end{figure}
+
+\begin{lstlisting}[language=SystemVerilog, caption={Chọn lọc tổ hợp chéo với \texttt{cross}, \texttt{binsof()} và \texttt{intersect}.}]
+covergroup cg_cross @(posedge valid);
+  cp_a: coverpoint a {
+    bins a1 = {[0:5]};   bins a2 = {[6:10]};
+    bins a3 = {[11:12]}; bins a4 = {[13:15]};
+  }
+  cp_b: coverpoint b {
+    bins b1 = {0};       bins b2 = {[1:5]};
+    bins b3 = {[6:10]};  bins b4 = {[11:15]};
+  }
+  cs_ab: cross cp_a, cp_b {
+    bins c1 = !binsof(cp_a) intersect {[6:15]};   // <a1,b1..b4> (4)
+    bins c2 = binsof(cp_a.a2) || binsof(cp_b.b2); // a2 OR b2    (7)
+    bins c3 = binsof(cp_a.a1) && binsof(cp_b.b4); // <a1,b4>     (1)
+  }
+endgroup
+\end{lstlisting}
+
+\subsection{Integrating \texttt{covergroup} in OOP Classes \& Coverage Merging}
+
+Trong kiến trúc testbench hướng đối tượng phân tầng, \texttt{covergroup} hiếm khi đặt rời rạc ở mức tín hiệu mà thường được nhúng trực tiếp vào lớp \texttt{scoreboard} (hoặc bộ thu thập độ phủ chuyên biệt) theo luồng dữ liệu chuẩn trên Hình~\ref{fig:sv_fc_cross_scb}b:
+\begin{enumerate}
+    \item \textbf{Thu thập thụ động từ \texttt{Monitor}}: Thành phần \texttt{monitor} quan sát thụ động giao diện vật lý (\texttt{interface}), chuyển đổi chuỗi xung mức chân (\textit{pin level}) thành đối tượng giao dịch (\textit{transaction object}) rồi gửi sang \texttt{scoreboard} qua \texttt{mailbox} (\texttt{m2s\_mb}).
+    \item \textbf{Khởi tạo trong \texttt{new()} \& gọi \texttt{sample()}}: Khối \texttt{covergroup} khai báo bên trong lớp \textbf{bắt buộc} phải được cấp phát \texttt{cg\_name = new();} ngay trong hàm tạo \texttt{function new()} của lớp chứa. Mỗi khi nhận giao dịch mới và cờ bật độ phủ (\texttt{en\_fc}) tích cực, \texttt{scoreboard} cập nhật biến mẫu và gọi \texttt{cg\_name.sample()}.
+    \item \textbf{Regression Coverage Merging (\texttt{UCDB})}: Mỗi kịch bản kiểm tra đơn lẻ thường chỉ kích hoạt một tập con chế độ hoạt động và xuất ra một tệp cơ sở dữ liệu độ phủ riêng (ví dụ \texttt{.ucdb} trên QuestaSim). Khi chạy hồi quy nhiều bài kiểm tra, công cụ gộp (\textit{coverage merge}) hợp nhất toàn bộ các tệp \texttt{.ucdb} thành một báo cáo tổng hợp duy nhất để đánh giá mục tiêu hoàn thành 100\% độ phủ chức năng.
+\end{enumerate}
+
+\begin{lstlisting}[language=SystemVerilog, caption={Nhúng \texttt{covergroup} vào lớp \texttt{scoreboard} để đo độ phủ theo giao dịch.}]
+class serial_trans;
+  typedef enum bit {ODD, EVEN} parity_e;
+  rand parity_e parity_mode;
+  rand int      baud_rate;
+  constraint c_baud { baud_rate inside {9600, 14400, 19200, 115200}; }
+endclass
+
+class scoreboard;
+  mailbox #(serial_trans) m2s_mb;
+  serial_trans            cov_tr;
+  bit                     en_fc = 1'b1;
+
+  covergroup cg_serial;
+    cp_par : coverpoint cov_tr.parity_mode {
+      bins odd  = {serial_trans::ODD};
+      bins even = {serial_trans::EVEN};
+    }
+    cp_baud: coverpoint cov_tr.baud_rate {
+      bins std_rate[] = {9600, 14400, 19200, 115200};
+    }
+    cx_cfg : cross cp_par, cp_baud;          // All 2 x 4 = 8 combinations
+  endgroup
+
+  function new(mailbox #(serial_trans) m2s_mb);
+    this.m2s_mb = m2s_mb;
+    this.cov_tr = new();
+    cg_serial   = new();                     // Instantiate embedded group!
+  endfunction
+
+  task run();
+    serial_trans tr;
+    forever begin
+      m2s_mb.get(tr);
+      if (en_fc) begin
+        cov_tr = tr;
+        cg_serial.sample();                  // Sample transaction coverage
+      end
+    end
+  endtask
+endclass
+\end{lstlisting}

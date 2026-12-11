@@ -1,0 +1,26 @@
+# LaTeX intermediate & build artifacts
+*.aux
+*.log
+*.out
+*.toc
+*.lof
+*.lot
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.bbl
+*.blg
+*.nav
+*.snm
+*.vrb
+*.idx
+*.ilg
+*.ind
+
+# Fallback lock-avoidance PDF copies
+REPORT/main_v2.*
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+desktop.ini

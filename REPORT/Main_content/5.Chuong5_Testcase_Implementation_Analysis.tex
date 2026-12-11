@@ -1,0 +1,285 @@
+\chapter{Testcase Implementation and Verification Analysis (\texttt{l2sw\_x4ports\_test})}
+\label{ch:l2sw_x4ports}
+
+Chương này trình bày thiết kế, hiện thực và bằng chứng kiểm chứng cho bài kiểm thử định tuyến tĩnh \texttt{MAC\_DA} qua 4 cổng với ánh xạ cổng ngẫu nhiên (\textbf{\texttt{l2sw\_x4ports\_test}}), được phát triển kế thừa trực tiếp từ kiến trúc kiểm thử tám cổng \texttt{l2sw\_x8ports\_test} (Chương~\ref{ch:l2sw_tb_arch} và Chương~\ref{ch:l2sw_e2e_flow}). Nội dung được chia thành hai phần độc lập: (1) kiến trúc thiết kế và ánh xạ tác động từ từng thay đổi cấu hình sang hành vi phần cứng--testbench; (2) chứng minh thực thi đúng qua hồi quy đa hạt giống, nhật ký \texttt{sim.log} mức \texttt{UVM\_HIGH}, 8 tệp side-log RTL và dạng sóng số \texttt{wave01.shm}.
+
+% =========================================================================
+% 5.1 TESTCASE DESIGN: ARCHITECTURAL CHANGES FROM X8PORTS TO X4PORTS
+% =========================================================================
+\section[Testcase Design: Changes from \texttt{x8ports} to \texttt{x4ports}]{Testcase Design: Architectural Changes from \texttt{x8ports} to \texttt{x4ports}}
+\label{sec:ch5_design}
+
+\subsection{Design Scope and File-Level Modifications}
+\label{subsec:ch5_design_scope}
+
+Mục tiêu của \texttt{l2sw\_x4ports\_test} là tự động chọn ngẫu nhiên đúng \textbf{4 cổng hoạt động trong 8 cổng vật lý} (\texttt{0..7}) theo từng hạt giống (\textit{seed}), thiết lập một ánh xạ chuyển tiếp tĩnh 1-1 khép kín không tự lặp (\textit{derangement}) trong nội bộ 4 cổng đó, và xác thực đồng thời hai tính chất: (i) toàn bộ gói tin đi đúng cổng đích trên đường ống phần cứng \texttt{il2sw\_core}; (ii) bốn cổng không hoạt động hoàn toàn im lặng (\textit{zero leakage}).
+
+Hình~\ref{fig:ch5_design_diff} tổng hợp toàn bộ khác biệt kiến trúc giữa \texttt{l2sw\_x8ports\_test} và \texttt{l2sw\_x4ports\_test}: trong 6 lớp chuẩn của một bài test L2SW, đúng \textbf{3 lớp cấu hình được điều chỉnh} (\texttt{*\_evip\_trf\_cfg}, \texttt{*\_allcfg}, \texttt{*\_rgm\_glb}) và \textbf{3 lớp được tái sử dụng nguyên vẹn} (\texttt{*\_evip\_pkt\_cfg}, \texttt{*\_rgm\_cfg}, \texttt{*\_test}). Toàn bộ thay đổi trên máy chủ chỉ tác động đúng \textbf{3 tệp tầng kiểm chứng} và \textbf{0 tệp RTL} (Bảng~\ref{tab:ch5_files_modified}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.96\textwidth]{Input_picture/PIC11_X4PORTS_DESIGN_DIFF.png}
+\caption{So sánh kiến trúc giữa \texttt{l2sw\_x8ports\_test} và \texttt{l2sw\_x4ports\_test}: Ba lớp cấu hình thay đổi (trái), ba lớp giữ nguyên 100\% (phải) và đúng ba tệp nguồn chạm tới trên máy chủ (0 thay đổi RTL).}
+\label{fig:ch5_design_diff}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\caption{Danh mục chính xác các tệp tạo mới và chỉnh sửa trên máy chủ cho \texttt{l2sw\_x4ports\_test}.}
+\label{tab:ch5_files_modified}
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.18}
+\footnotesize
+\begin{tabular}{|>{\centering\arraybackslash}p{1.65cm}|>{\raggedright\arraybackslash}p{5.55cm}|>{\raggedright\arraybackslash}p{2.35cm}|>{\raggedright\arraybackslash}p{6.25cm}|}
+\hline
+\textbf{Trạng thái} & \textbf{Đường dẫn tệp (từ gốc dự án)} & \textbf{Vị trí dòng} & \textbf{Nội dung thực hiện} \\ \hline
+\textbf{Tạo mới} & \texttt{verif/l2sw\_top/tests/\allowbreak l2sw\_x4ports\_test.sv} & L1--L368 & Định nghĩa 6 lớp cho kịch bản 4 cổng ánh xạ ngẫu nhiên (\textit{derangement}) và móc in \texttt{[X4PORTS\_MAP]}. \\ \hline
+\textbf{Chỉnh sửa} & \texttt{verif/l2sw\_top/tests/\allowbreak l2sw\_tests\_pkg.sv} & L41 & Bổ sung \texttt{`include "l2sw\_x4ports\_test.sv"} vào gói \texttt{l2sw\_tests\_pkg} để biên dịch qua \texttt{compile -ben}. \\ \hline
+\textbf{Chỉnh sửa} & \texttt{verif/l2sw\_top/scripts/\allowbreak tc\_list.pm} & L14 & Đăng ký mục \texttt{l2sw\_x4ports\_test} vào danh sách hồi quy nhóm \texttt{BASIC}/\texttt{ALL}. \\ \hline
+\end{tabular}
+\end{table}
+
+\subsection{Configuration Changes and Runtime Behavior Mapping}
+\label{subsec:ch5_cfg_behavior}
+
+Thay vì liệt kê rời rạc từng tham số, Hình~\ref{fig:ch5_cfg_behavior} minh họa trực tiếp mối quan hệ nhân--quả từ từng thay đổi ràng buộc cấu hình trong \texttt{build\_phase} tới sự thay đổi hành vi thực thi của \texttt{dut\_cfg\_seq}, phần cứng RTL và Scoreboard. Bảng~\ref{tab:ch5_cfg_diff} đối chiếu chi tiết từng lớp và từng ràng buộc giữa \texttt{x8ports} và \texttt{x4ports}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.92\textwidth]{Input_picture/MINI_5_1_CFG_BEHAVIOR_MAP.png}
+\caption{Luồng ánh xạ nhân--quả từ thay đổi ràng buộc \texttt{cfg} sang hành vi vận hành của \texttt{dut\_cfg\_seq}, RTL \texttt{pbuf}/GMAC và Scoreboard \texttt{end\_sb}.}
+\label{fig:ch5_cfg_behavior}
+\end{figure}
+
+\begin{table}[tbp]
+\centering
+\caption{Đối chiếu thay đổi từng lớp cấu hình và tác động hành vi giữa \texttt{l2sw\_x8ports\_test} và \texttt{l2sw\_x4ports\_test}.}
+\label{tab:ch5_cfg_diff}
+\setlength{\tabcolsep}{3.5pt}
+\renewcommand{\arraystretch}{1.18}
+\footnotesize
+\begin{tabular}{|>{\raggedright\arraybackslash}p{3.00cm}|>{\raggedright\arraybackslash}p{3.55cm}|>{\raggedright\arraybackslash}p{4.30cm}|>{\raggedright\arraybackslash}p{5.15cm}|}
+\hline
+\textbf{Lớp \& Ràng buộc} & \textbf{\texttt{x8ports} (Gốc)} & \textbf{\texttt{x4ports} (Mới)} & \textbf{Thay đổi hành vi runtime} \\ \hline
+\texttt{evip\_trf\_cfg}:\newline \texttt{c\_port\_eni},\newline \texttt{c\_flow/user\_en} & Bật cứng cả 8 cổng, 8 luồng, 8 user (\texttt{== 1}). & \texttt{port\_eni.sum() with (int'(item)) == 4}; \texttt{flow\_en[i] == user\_en[i] == port\_eni[i]}; thêm \texttt{c\_solve\_order}. & Chọn đều $\binom{8}{4}=70$ tập con 4/8 cổng. \texttt{dut\_cfg\_seq} bỏ qua 4 cổng tắt (chỉ nạp 4 MAC/EFP/HD/LAGGRP $\Rightarrow$ giảm \textbf{22,3\%} thời gian cấu hình); \texttt{main\_phase} chỉ chạy 4 \texttt{test\_seq}. \\ \hline
+\texttt{evip\_trf\_cfg}:\newline \texttt{c\_user\_trans\_cnt} & Tất cả 8 user \texttt{== 10} (ghi đè bởi \texttt{+NUM\_TX\_PKTS}). & \texttt{port\_eni[i] ? 10 : 0} (kế thừa \texttt{super.post\_randomize()}). & Khóa cứng số gói của 4 user tắt bằng 0 ngay từ solver; vẫn nhận \texttt{+NUM\_TX\_PKTS=N} cho đúng 4 user hoạt động ($4N$ gói). \\ \hline
+\texttt{allcfg}:\newline \texttt{c\_flow\_map2\_oefp} & Vòng cố định 8 cổng \texttt{(i+1)\%8}. & Cổng tắt khóa \texttt{== i}; cổng bật \texttt{inside \{[0:7]\}} \& \texttt{!= i}; kết hợp \texttt{unique \{flow\_map2\_oefp\}}. & Ép 4 cổng bật thành song ánh 1-1 khép kín không tự lặp ($\mathbf{70 \times !4 = 630}$ cấu hình), tránh rớt gói tự lặp tại RTL \texttt{pbuf} và triệt tiêu nghẽn 2-vào-1. \\ \hline
+\texttt{allcfg}:\newline \texttt{post\_randomize()} & Không có. & Bổ sung bản in \texttt{[X4PORTS\_MAP]} ở mức \texttt{UVM\_LOW}. & Xuất bảng tập 4 cổng, cặp \texttt{P\_in $\to$ P\_out}, \texttt{DA/SA} và \texttt{Q\_hw} ngay tại $0\text{ ns}$ (kể cả khi chạy \texttt{UVM\_LOW}). \\ \hline
+\texttt{rgm\_glb}:\newline \texttt{c\_config} & Chỉ khóa 5 cờ; bỏ trống 3 cờ \texttt{is\_rgm\_reduced\_\allowbreak active}, \texttt{ethgen}, \texttt{ethmon}. & Khóa tường minh cả 8 cờ (\texttt{rgm\_reduced=PAS}, \texttt{ethmon=ACT}, \texttt{ethgen=PAS}). & Loại bỏ hoàn toàn hiện tượng thay đổi cấu trúc RGM ngẫu nhiên 50/50 theo seed tồn tại trong \texttt{x8ports}. \\ \hline
+\texttt{evip\_pkt\_cfg},\newline \texttt{rgm\_cfg}, \texttt{test} & \texttt{DA/SA}, \texttt{FCS=1}, \texttt{pkt\_id=1}, GMAC \texttt{8'hFF}, \texttt{port\_eno=[1..1]}, \texttt{timeout=6}. & \textbf{Giữ nguyên 100\% logic.} & Giữ toàn bộ 8 cổng GMAC và 8 bộ giám sát RX (\texttt{port\_eno=1}) luôn mở để mọi tập 4 cổng ngẫu nhiên đều truyền/nhận được và phát hiện ngay rò gói trên 4 cổng tắt. \\ \hline
+\end{tabular}
+\end{table}
+
+\begin{tcolorbox}[
+  colback=svbg, colframe=bkblue, fonttitle=\bfseries\small,
+  title={Hai quyết định thiết kế cốt lõi từ kiểm toán RTL và thứ tự ngẫu nhiên hóa UVM},
+  boxrule=0.7pt, arc=2pt, left=7pt, right=7pt, top=5pt, bottom=5pt, breakable
+]
+\small
+\begin{enumerate}[leftmargin=15pt, itemsep=2pt, topsep=1pt]
+    \item \textbf{Bắt buộc \texttt{opid != ipid} tránh rớt gói cứng tại RTL \texttt{pbuf}}: Cả \texttt{pbuf\_qmunipro.v:452} và \texttt{pbuf\_cppro.v:537} đều tính \texttt{oportloop9 = cfgoque\_vld \& (inf\_pid10 == cfgoprtid) \& (!cfglpbypass)} với \texttt{lpbypass\_en = 0}, tự động loại bỏ gói có cổng ra trùng cổng vào trong khi \texttt{l2sw\_swf\_scb} không loại bỏ. Cơ chế tự khóa cổng tắt (\texttt{flow\_map2\_oefp[j] == j}) kết hợp \texttt{unique \{flow\_map2\_oefp\}} và \texttt{!= i} tận dụng thứ tự \texttt{evip\_trf\_cfg.randomize()} chạy trước \texttt{allcfg.randomize()} trong \texttt{create\_configs()} (Hình~\ref{fig:mini_cfg_datapath}) để tạo hoán vị khép kín tuyệt đối mà không cần sửa sau bằng \texttt{post\_randomize()}.
+    \item \textbf{Cực tính ngược của \texttt{is\_rgm\_reduced\_active}}: Trong \texttt{l2sw\_top\_rgm\_pkg.sv:6869}, giá trị \texttt{UVM\_PASSIVE} tương ứng tắt chế độ rút gọn (dựng đủ thanh ghi trạng thái 512 mục, tương tự \texttt{l2sw\_demo\_test}), giúp cấu trúc mô hình thanh ghi cố định trên mọi seed mà không ảnh hưởng thời gian mô phỏng.
+\end{enumerate}
+\end{tcolorbox}
+
+\subsection{Key Constrained-Random Implementation}
+\label{subsec:ch5_impl_code}
+
+Listing~\ref{lst:ch5_x4ports_constraints} trích gọn các khối ràng buộc cốt lõi trong tệp nguồn \texttt{verif/\allowbreak l2sw\_top/\allowbreak tests/\allowbreak l2sw\_x4ports\_\allowbreak test.sv} tạo nên tập 4 cổng ngẫu nhiên, ánh xạ hoán vị khép kín và cấu hình \texttt{RGM} xác định.
+
+\begin{lstlisting}[language=SystemVerilog, caption={Trích đoạn các ràng buộc cốt lõi trong \texttt{verif/l2sw\_top/tests/l2sw\_x4ports\_test.sv}.}, label={lst:ch5_x4ports_constraints}]
+// 1. Uniform random 4-of-8 active subset (l2sw_x4ports_evip_trf_cfg)
+constraint c_port_eni {
+  port_eni.size == m_glb.num_ports;
+  port_eni.sum() with (int'(item)) == 4;
+}
+constraint c_flow_en { foreach (flow_en[i]) flow_en[i] == port_eni[i]; }
+constraint c_user_en { foreach (user_en[i]) user_en[i] == port_eni[i]; }
+constraint c_user_trans_cnt {
+  foreach (user_trans_cnt[i])
+    user_trans_cnt[i] == (port_eni[i] ? 36'd10 : 36'd0);
+}
+constraint c_solve_order {
+  solve port_eni before flow_en, user_en, user_trans_cnt;
+}
+
+// 2. Closed 4-port derangement without self-loop (l2sw_x4ports_allcfg)
+constraint c_flow_map2_oefp {
+  if (evip_trf_cfg != null && evip_glb_cfg != null) {
+    foreach (flow_map2_oefp[i]) {
+      if (evip_trf_cfg.port_eni[i]) {
+        flow_map2_oefp[i] inside {[0 : evip_glb_cfg.num_ports - 1]};
+        flow_map2_oefp[i] != i; // Prevent RTL pbuf oportloop9 drop
+      } else {
+        flow_map2_oefp[i] == i; // Lock inactive IDs for closed bijection
+      }
+    }
+    unique { flow_map2_oefp };
+  }
+}
+
+// 3. Deterministic RGM global block modes (l2sw_x4ports_rgm_glb)
+constraint c_config {
+  is_rgm_reduced_active == UVM_PASSIVE;
+  is_l2sw_glbl_active   == UVM_ACTIVE;  is_l2sw_gmac_active   == UVM_ACTIVE;
+  is_l2sw_ethgen_active == UVM_PASSIVE; is_l2sw_ethmon_active == UVM_ACTIVE;
+  is_l2sw_lkup_active   == UVM_ACTIVE;  is_l2sw_edit_active   == UVM_PASSIVE;
+  is_l2sw_buff_active   == UVM_ACTIVE;
+}
+\end{lstlisting}
+
+% =========================================================================
+% 5.2 VERIFICATION EVIDENCE: SIM.LOG & WAVEFORM PROOF
+% =========================================================================
+\section[Verification Evidence: \texttt{sim.log} and Waveform Proof]{Verification Evidence: Simulation Log and Waveform Proof}
+\label{sec:ch5_verification}
+
+Sau khi biên dịch testbench bằng \texttt{compile -ben} trên nút Slurm \texttt{white} (0 lỗi \texttt{xmvlog} 5~s + \texttt{xmelab} 30~s), bài test được chạy hồi quy trên 5 hạt giống ngẫu nhiên liên tiếp (\texttt{seed = 1..5}) với tham số chuẩn \texttt{+LEN\_MODE=\allowbreak LEN\_INC +LEN\_MIN=64 +LEN\_MAX=500 +NUM\_TX\_PKTS=2}, trong đó \texttt{seed 1} và \texttt{seed 3} được chạy lại ở mức \texttt{-verbose=UVM\_HIGH} (kèm \texttt{-dump} trên \texttt{seed 3}) để trích xuất đầy đủ nhật ký và dạng sóng phần cứng.
+
+\subsection{Multi-Seed Regression and Physical Port Coverage (Seeds 1--5)}
+\label{subsec:ch5_5seed_reg}
+
+Hình~\ref{fig:ch5_5seed_topo} và Bảng~\ref{tab:ch5_5seed_matrix} chứng minh tính ngẫu nhiên thực sự của \texttt{l2sw\_x4ports\_test} qua 5 hạt giống: toàn bộ \textbf{8/8 cổng vật lý} (\texttt{P[0]..P[7]}) đều được phủ, bao gồm cả tập cổng rời rạc (\texttt{Seed 3}, \texttt{Seed 5}), chu trình 4 cổng (\texttt{Seeds 1, 3, 4, 5}) lẫn hoán vị 2 cặp rời nhau (\texttt{Seed 2}: \texttt{2$\leftrightarrow$5, 3$\leftrightarrow$4}), đạt \textbf{5/5 PASSED} (\textbf{40/40 gói khớp}, 0 lỗi, 0 rò gói).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.92\textwidth]{Input_picture/MINI_5_2_5SEED_TOPOLOGIES.png}
+\caption{Tổng hợp 5 cấu hình định tuyến 4 cổng ngẫu nhiên qua các hạt giống \texttt{Seed 1--5}, đạt độ phủ 100\% trên cả 8 cổng vật lý \texttt{P[0]..P[7]} và 40/40 gói khớp tuyệt đối.}
+\label{fig:ch5_5seed_topo}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\caption{Bảng tổng hợp kết quả hồi quy 5 hạt giống ngẫu nhiên của \texttt{l2sw\_x4ports\_test} trên nút \texttt{white}.}
+\label{tab:ch5_5seed_matrix}
+\setlength{\tabcolsep}{3.5pt}
+\renewcommand{\arraystretch}{1.18}
+\footnotesize
+\begin{tabular}{|>{\centering\arraybackslash}p{0.85cm}|>{\raggedright\arraybackslash}p{2.75cm}|>{\raggedright\arraybackslash}p{3.55cm}|>{\centering\arraybackslash}p{2.35cm}|>{\centering\arraybackslash}p{1.65cm}|>{\centering\arraybackslash}p{2.45cm}|>{\centering\arraybackslash}p{1.65cm}|}
+\hline
+\textbf{Seed} & \textbf{4 cổng hoạt động} & \textbf{Ánh xạ \texttt{In $\to$ Out}} & \textbf{\texttt{Q\_hw} (TM)} & \textbf{\texttt{\$finish} (ns)} & \textbf{\texttt{end\_sb} (D/S/M/Dr)} & \textbf{Kết quả} \\ \hline
+1 & \texttt{P[0], P[1], P[2], P[3]} & \texttt{0$\to$3, 1$\to$2, 2$\to$0, 3$\to$1} & 88, 80, 64, 72 & 884.185 & 8 / 8 / 8 / 0 & \textbf{PASSED} \\ \hline
+2 & \texttt{P[2], P[3], P[4], P[5]} & \texttt{2$\leftrightarrow$5, 3$\leftrightarrow$4} & 104, 96, 88, 80 & 884.265 & 8 / 8 / 8 / 0 & \textbf{PASSED} \\ \hline
+3 & \texttt{P[2], P[4], P[5], P[7]} & \texttt{2$\to$7, 4$\to$5, 5$\to$2, 7$\to$4} & 120, 104, 80, 96 & 884.265 & 8 / 8 / 8 / 0 & \textbf{PASSED} \\ \hline
+4 & \texttt{P[4], P[5], P[6], P[7]} & \texttt{4$\to$5, 5$\to$6, 6$\to$7, 7$\to$4} & 104, 112, 120, 96 & 884.265 & 8 / 8 / 8 / 0 & \textbf{PASSED} \\ \hline
+5 & \texttt{P[0], P[4], P[5], P[7]} & \texttt{0$\to$5, 4$\to$7, 5$\to$4, 7$\to$0} & 104, 120, 96, 64 & 884.265 & 8 / 8 / 8 / 0 & \textbf{PASSED} \\ \hline
+\end{tabular}
+\end{table}
+
+Đối chiếu định lượng giữa \texttt{x8ports} và \texttt{x4ports} ở cùng mức \texttt{UVM\_HIGH} (Bảng~\ref{tab:ch5_x8_vs_x4_metrics}) xác nhận sự thu gọn nhất quán trên mặt phẳng điều khiển: \texttt{configure\_phase} giảm chính xác \textbf{244.980~ns (-22,3\%)} nhờ cắt một nửa số mục MAC/EFP/HD/TM-Queue. Toàn bộ \textbf{813 thao tác RAL} (\texttt{3 WR\_CFG + 633 WR\_SEQ + 177 RD\_SEQ}) mở rộng khớp tuyệt đối thành \textbf{924 giao dịch EUP 32-bit} (\texttt{711 WR32 + 213 RD32}; phần chênh $+111 = +75\text{ WR} + 36\text{ RD}$ đến từ các thanh ghi rộng của \texttt{model.buff}: \texttt{intmemint} $+1\text{W}/+36\text{R}$, 18 \texttt{plcstg0ctrl} $+54\text{W}$, 4 \texttt{shpctrl} $+4\text{W}$, 8 \texttt{schlctrl} $+16\text{W}$). Số \texttt{UVM\_WARNING} (\texttt{10.965--10.966}) gồm \texttt{10.963} cảnh báo hạ tầng RAL cố định cộng đúng số user hoạt động rơi vào tập \texttt{\{U0, U2, U5, U7\}} có \texttt{mac\_crc15 >= 0x4000} (lành tính, hoàn toàn không phát sinh cảnh báo nào trong pha truyền lưu lượng $t > 120\ \mu\text{s}$).
+
+\begin{table}[htbp]
+\centering
+\caption{So sánh thông số thực thi thực tế ở mức \texttt{UVM\_HIGH} giữa \texttt{l2sw\_x8ports\_test} (\texttt{seed 1}) và \texttt{l2sw\_x4ports\_test} (\texttt{seed 1} \& \texttt{seed 3}).}
+\label{tab:ch5_x8_vs_x4_metrics}
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.18}
+\footnotesize
+\begin{tabular}{|>{\raggedright\arraybackslash}p{4.65cm}|>{\centering\arraybackslash}p{3.45cm}|>{\centering\arraybackslash}p{3.45cm}|>{\centering\arraybackslash}p{3.95cm}|}
+\hline
+\textbf{Thông số đo trong \texttt{sim.log}} & \textbf{\texttt{x8ports} (\texttt{seed 1})} & \textbf{\texttt{x4ports} (\texttt{seed 1})} & \textbf{\texttt{x4ports} (\texttt{seed 3}, rời rạc)} \\ \hline
+Thời lượng \texttt{lkup\_cfg} / \texttt{tm\_cfg} & 446,78 / 647,98 $\mu$s & \textbf{240,14} / \textbf{609,64} $\mu$s & \textbf{240,14} / \textbf{609,64} $\mu$s \\ \hline
+Tổng \texttt{configure\_phase} / \texttt{\$finish} & 1.097,29 / 1.129,17 $\mu$s & \textbf{852,31} / \textbf{884,19} $\mu$s & \textbf{852,31} / \textbf{884,27} $\mu$s \\ \hline
+Thao tác RAL / Giao dịch EUP 32-bit & 1.057 / 1.172 & \textbf{813} / \textbf{924} & \textbf{813} / \textbf{924} \\ \hline
+Số mục MAC / EFP / HD / \texttt{LAGGRP} & 8 / 8 / 8 / 8 & \textbf{4 / 4 / 4 / 4} & \textbf{4 / 4 / 4 / 4} \\ \hline
+Tổng gói TX = RX = MATCHED (Bytes) & 16 (1.048 B) & \textbf{8 (524 B)} & \textbf{8 (524 B)} \\ \hline
+\texttt{UVM\_INFO} / \texttt{WARN} / \texttt{ERR} / \texttt{FATAL} & 5.670 / 10.967 / 0 / 0 & 4.321 / 10.965 / 0 / 0 & 4.321 / 10.966 / 0 / 0 \\ \hline
+\end{tabular}
+\end{table}
+
+\subsection{Simulation Log Capture and 8 Side-Logs Proof (Seed 3, \texttt{UVM\_HIGH})}
+\label{subsec:ch5_simlog_proof}
+
+Để minh chứng trực tiếp cho trường hợp tổng quát nhất, ta trích xuất toàn bộ chuỗi xác thực từ \texttt{results.l2sw\_x4ports\_test.seed.3/\allowbreak sim.log} (\texttt{140.438} dòng, tập cổng không liền kề \texttt{\{P2, P4, P5, P7\}} với chu trình \texttt{2$\to$7$\to$4$\to$5$\to$2}). Listing~\ref{lst:ch5_seed3_simlog} trích nguyên văn các điểm chốt kiểm chứng từ lúc ngẫu nhiên hóa tại $0\text{ ns}$ đến bảng kết luận \texttt{end\_sb} và \texttt{TEST RESULT: PASSED}.
+
+\begin{lstlisting}[language={}, caption={Trích đoạn bằng chứng thực thi \texttt{sim.log} (\texttt{UVM\_HIGH}) của \texttt{l2sw\_x4ports\_test} (\texttt{seed = 3}).}, label={lst:ch5_seed3_simlog}]
+// 1. Randomized 4-port subset & closed derangement at 0 ns
+@0.000 ns [X4PORTS_MAP] Active 4-Port Subset: P[2] P[4] P[5] P[7]
+  U[2]/F[2]: P[2](v10) -> P[7](v15) | oefp=7 fid=2 | DA=aaaadddd0002 | Q_hw=120
+  U[4]/F[4]: P[4](v12) -> P[5](v13) | oefp=5 fid=4 | DA=aaaadddd0004 | Q_hw=104
+  U[5]/F[5]: P[5](v13) -> P[2](v10) | oefp=2 fid=5 | DA=aaaadddd0005 | Q_hw=80
+  U[7]/F[7]: P[7](v15) -> P[4](v12) | oefp=4 fid=7 | DA=aaaadddd0007 | Q_hw=96
+
+// 2. PCS Sync (8/8), 4x LAGGRP_PEN writes, & POST_LOAD complete
+@11987.000 ns [PCS_SYNC] m_agent[0..7]: SYNC_ACQUIRED_1 -> sync_status=OK
+@478760..501980 ns [WR_SEQ] LAGGRP_PEN[7,5,2,4] <- 0x0f, 0x0d, 0x0a, 0x0c
+@864260.000 ns [POST_LOAD] post_load_database()..................
+
+// 3. Flagship pkt 0x0c8c (P[2]->P[7], 65B, Q_hw=120 <-> swf Q[56])
+@864267.000 ns m_agent[2].m_driver.m_gmii [DRV] Got  @1236335 (73B wire)
+@864851.000 ns m_agent[2].m_driver.m_gmii [DRV] Sent @1236335 (584 ns)
+@864871.000 ns scb.cle_ig_sb [SCB] P[2]->P[7] put @1235957; swf Q[56]
+@864872.000 ns scb.end_sb    [SCB] REF-MODEL.P[7] puts U[2] -> fifo[23]
+@869319.000 ns scb.end_sb    [SCB] P[7]-U[2] MATCHED (cnt:1, 65B, FCS OK)
+
+// 4. Final end_sb scoreboard table & UVM verdict at 884,265 ns
+PORT  from_dut  from_scb  drop  match  mismatch
+0,1       0         0      0      0       0     // Disabled -> Silent
+2         2         2      0      2       0     // Active (from P5)
+3         0         0      0      0       0     // Disabled -> Silent
+4,5       2         2      0      2       0     // Active (from P7, P4)
+6         0         0      0      0       0     // Disabled -> Silent
+7         2         2      0      2       0     // Active (from P2)
+TOTAL     8         8      0      8       0
+UVM_ERROR : 0 | UVM_FATAL : 0 | Total Errors=0 | TEST RESULT: PASSED
+\end{lstlisting}
+
+Kiểm chứng chéo với đầy đủ \textbf{8 tệp side-log RTL} của \texttt{Seed 3} (\texttt{RxGMAC}, \texttt{LKUP\_INPUT}, \texttt{LKUP\_OUTPUT}, \texttt{PBUF\_DEBUG}, \texttt{PPEDI\_INPUT}, \texttt{PPEDI\_OUTPUT}, \texttt{TxGMAC}, \texttt{SCB\_EDI}) khẳng định 100\% tính liên tục từng byte cho cả 8 gói tin (Bảng~\ref{tab:ch5_seed3_8pkts}) và \textbf{0 nhịp/0 gói rò sang 4 cổng tắt \texttt{\{P0, P1, P3, P6\}}}:
+
+\begin{table}[htbp]
+\centering
+\caption{Bảng đối chiếu toàn vẹn 8 gói tin của \texttt{Seed 3} (\texttt{\{P2, P4, P5, P7\}}) xuyên suốt 8 tệp side-log RTL và \texttt{end\_sb} (4 cổng tắt \texttt{P0, P1, P3, P6} = 0 gói).}
+\label{tab:ch5_seed3_8pkts}
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.15}
+\scriptsize
+\begin{tabular}{|>{\centering\arraybackslash}p{1.25cm}|>{\centering\arraybackslash}p{2.35cm}|>{\centering\arraybackslash}p{1.25cm}|>{\centering\arraybackslash}p{2.25cm}|>{\centering\arraybackslash}p{1.55cm}|>{\centering\arraybackslash}p{1.65cm}|>{\centering\arraybackslash}p{1.65cm}|>{\centering\arraybackslash}p{1.85cm}|>{\centering\arraybackslash}p{1.35cm}|}
+\hline
+\textbf{\texttt{pkt\_id}} & \textbf{Tuyến \texttt{In $\to$ Out}} & \textbf{\texttt{Q\_hw}} & \textbf{Độ dài (In/Out)} & \textbf{\texttt{FCS}} & \textbf{\texttt{RxGMAC} SOP} & \textbf{\texttt{TxGMAC} SOP} & \textbf{\texttt{MATCHED} (ns)} & \textbf{Độ trễ} \\ \hline
+\texttt{0x0c8c} & \texttt{P2(v10)$\to$P7(v15)} & 120 & 65B$\to$61B$\to$65B & \texttt{e74cd7c9} & 864.616 & 868.616 & 869.319 (\texttt{P7-U2}) & 5.052 ns \\ \hline
+\texttt{0x0c8d} & \texttt{P2(v10)$\to$P7(v15)} & 120 & 66B$\to$62B$\to$66B & \texttt{fb570dc6} & 865.320 & 869.408 & 870.111 (\texttt{P7-U2}) & 5.164 ns \\ \hline
+\texttt{0x52ed} & \texttt{P4(v12)$\to$P5(v13)} & 104 & 65B$\to$61B$\to$65B & \texttt{ec4cf570} & 864.632 & 868.600 & 869.303 (\texttt{P5-U4}) & 5.036 ns \\ \hline
+\texttt{0x52ee} & \texttt{P4(v12)$\to$P5(v13)} & 104 & 66B$\to$62B$\to$66B & \texttt{b9ba9483} & 865.336 & 869.392 & 870.095 (\texttt{P5-U4}) & 5.148 ns \\ \hline
+\texttt{0x9845} & \texttt{P5(v13)$\to$P2(v10)} & 80 & 65B$\to$61B$\to$65B & \texttt{026fec70} & 864.640 & 868.576 & 869.271 (\texttt{P2-U5}) & 5.004 ns \\ \hline
+\texttt{0x9846} & \texttt{P5(v13)$\to$P2(v10)} & 80 & 66B$\to$62B$\to$66B & \texttt{e56c26c4} & 865.344 & 869.280 & 869.983 (\texttt{P2-U5}) & 5.036 ns \\ \hline
+\texttt{0x41b2} & \texttt{P7(v15)$\to$P4(v12)} & 96 & 65B$\to$61B$\to$65B & \texttt{f8deddce} & 864.656 & 868.592 & 869.287 (\texttt{P4-U7}) & 5.020 ns \\ \hline
+\texttt{0x41b3} & \texttt{P7(v15)$\to$P4(v12)} & 96 & 66B$\to$62B$\to$66B & \texttt{9c50024b} & 865.272 & 869.296 & 869.999 (\texttt{P4-U7}) & 5.052 ns \\ \hline
+\end{tabular}
+\end{table}
+
+Ngân sách độ trễ gói mẫu \texttt{0x0c8c} (\texttt{P2$\to$P7}, \texttt{5.052~ns} \texttt{SOP$\to$EOP} / \texttt{4.468~ns} \texttt{EOP$\to$EOP}) phân bổ chặt chẽ: dây TX \texttt{584~ns} (\textit{cut-through} sớm \texttt{235~ns}) $+$ đuôi PCS/\texttt{RxGMAC} \texttt{205~ns} $+$ tra cứu \texttt{PLUT} \texttt{488~ns} $+$ \textbf{chờ hàng đợi \texttt{TM/PBUF Q120} \texttt{2.136~ns} (\texttt{42,28\%})} $+$ xả 5 nhịp \texttt{352~ns} $+$ \texttt{PPEDI} cắt FCS \texttt{848~ns} $+$ \texttt{TxGMAC}/RX Mon \texttt{439~ns}. Các chặng cố định (\texttt{584}, \texttt{352}, \texttt{848}, \texttt{439~ns}) bất biến tuyệt đối so với \texttt{x8ports} (\texttt{5.020~ns}, Bảng~\ref{tab:ch4_pkt0_latency}); chênh lệch $+32\text{ ns}$ thuần túy đến từ pha lập lịch khe TDM của cổng \texttt{v15}.
+
+\subsection{Digital Timing Waveform Proof and SimVision Capture Procedure}
+\label{subsec:ch5_waveform}
+
+Cơ sở dữ liệu dạng sóng phần cứng thực \texttt{wave01.shm} (\textbf{9,7~MB}, cửa sổ \texttt{864.000--872.000~ns}, độ phân giải \texttt{1~fs}) đã được xuất trực tiếp từ Xcelium (\texttt{-dump}) cho \texttt{Seed 3} và kiểm tra chuyển mức bằng công cụ \texttt{simvisdbutil}. Kết quả đọc trực tiếp từ \texttt{wave01.shm} xác nhận từng bit tín hiệu GMII trên cả 8 giao diện \texttt{testtop.l2sw\_top\_if\_conn.\allowbreak EVIP[0..7].\allowbreak phy\_if.\allowbreak gmii\_if}:
+
+\begin{itemize}
+    \item \textbf{4 cổng hoạt động (\texttt{EVIP[2, 4, 5, 7]})}: Đúng \textbf{4 lần chuyển mức (2 xung)} trên cả \texttt{TX\_EN} lẫn \texttt{RX\_DV} — hai xung phát đồng pha dài \texttt{584,0~ns} (73~B) và \texttt{592,0~ns} (74~B) cách nhau đúng \texttt{IPG = 96,0~ns} (12~B); dữ liệu giải mã trực tiếp trên \texttt{TXD[7:0]} và \texttt{RXD[7:0]} khớp từng byte cặp địa chỉ \texttt{DA/SA}, \texttt{pkt\_id} và \texttt{FCS} qua đúng hoán vị \texttt{P2$\to$P7, P4$\to$P5, P5$\to$P2, P7$\to$P4}.
+    \item \textbf{4 cổng tắt (\texttt{EVIP[0, 1, 3, 6]})}: Cả \texttt{TX\_EN}, \texttt{RX\_DV}, \texttt{TX\_ER}, \texttt{RX\_ER} giữ mức \textbf{\texttt{0} phẳng tuyệt đối (0 chuyển mức)} xuyên suốt toàn bộ cửa sổ \texttt{864.000--872.000~ns}.
+\end{itemize}
+
+Hình~\ref{fig:ch5_seed3_waveform} trực quan hóa đầy đủ dạng sóng thời gian của \texttt{Seed 3} theo đúng tỷ lệ thời gian thực từ \texttt{864.000} đến \texttt{870.500~ns}, đối chiếu đồng thời 4 nhóm tín hiệu: cụm phát GMII 4 cổng, 4 chặng đường ống RTL của gói mẫu \texttt{0x0c8c} (kèm vùng chồng lấn \textit{cut-through} \texttt{235~ns} và chặng chờ \texttt{TM Q120} \texttt{42,3\%}), cụm thu GMII 4 cổng đối chiếu \texttt{MATCHED} và đường phẳng \texttt{0} của 4 cổng tắt.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.96\textwidth]{Input_picture/MINI_5_3_SEED3_WAVEFORM.png}
+\caption{Dạng sóng thời gian số thực tế của \texttt{l2sw\_x4ports\_test} (\texttt{seed = 3}, cửa sổ \texttt{864.000--870.500~ns}, kiểm chứng từ \texttt{wave01.shm} và \texttt{UVM\_HIGH}): cụm TX/RX GMII trên 4 cổng rời rạc \texttt{\{P2, P4, P5, P7\}}, đường ống RTL 4 chặng với chồng lấn \textit{cut-through} \texttt{235~ns} và chứng minh trạng thái phẳng \texttt{0} trên 4 cổng tắt \texttt{\{P0, P1, P3, P6\}}.}
+\label{fig:ch5_seed3_waveform}
+\end{figure}
+\FloatBarrier
+
+\begin{tcolorbox}[
+  colback=svbg, colframe=bkblue, fonttitle=\bfseries\small,
+  title={Quy trình mở trực tiếp \texttt{wave01.shm} trên SimVision GUI để kiểm tra và chụp ảnh gốc},
+  boxrule=0.7pt, arc=2pt, left=7pt, right=7pt, top=5pt, bottom=5pt
+]
+\small
+Tệp dạng sóng \texttt{wave01.shm} và kịch bản nạp sẵn 27 tín hiệu phân nhóm (\texttt{open\_x4ports\_\allowbreak seed3\_wave.tcl}, đã xác thực không lỗi trên SimVision \texttt{25.09-s001}) đã được lưu sẵn trên máy chủ. Để mở cửa sổ SimVision GUI (qua X11/MobaXterm trên nút tính toán \texttt{white}):
+\begin{enumerate}[leftmargin=15pt, itemsep=1pt, topsep=2pt]
+    \item Nạp môi trường: \texttt{cd .../l2sw8p\_260923; source scripts/set\_env.csh no\_makelib}
+    \item Mở SimVision với cửa sổ phóng sẵn \texttt{864.000--871.000~ns}: \texttt{cd verif/l2sw\_top/scripts; simvision -input open\_x4ports\_\allowbreak seed3\_wave.tcl ../../../simlog/\allowbreak mrvll\_st\_02/l2sw\_top/\allowbreak results.l2sw\_x4ports\_\allowbreak test.seed.3/wave01.shm \&}
+\end{enumerate}
+\end{tcolorbox}
+
+Tổng kết lại, bài kiểm thử \texttt{l2sw\_x4ports\_test} đã hoàn thiện trọn vẹn yêu cầu đề tài bằng cấu trúc ràng buộc ngẫu nhiên gọn sạch, không chỉnh sửa RTL, đạt độ phủ 100\% trên cả 8 cổng vật lý qua hồi quy 5 hạt giống (\texttt{5/5 PASSED}, \texttt{40/40 MATCHED}), và được xác thực đồng bộ ở mọi tầng trừu tượng từ nhật ký \texttt{UVM\_HIGH}, 8 tệp side-log RTL đến cơ sở dữ liệu dạng sóng phần cứng \texttt{wave01.shm}.
