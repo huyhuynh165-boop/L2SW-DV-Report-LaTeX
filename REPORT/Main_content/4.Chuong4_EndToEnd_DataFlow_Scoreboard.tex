@@ -1,9 +1,9 @@
 \chapter{End-to-End Data Flow and Simulation Log Analysis}
 \label{ch:l2sw_e2e_flow}
 
-Chương này truy vết hành vi động ở độ phân giải nano-giây của kịch bản tám cổng \textbf{\texttt{l2sw\_x8ports\_test}}, đối chiếu trực tiếp trên nền kiến trúc đã thiết lập ở Chương~\ref{ch:l2sw_tb_arch} cách khung Ethernet đi song song qua đường ống phần cứng \texttt{il2sw\_core} và mô hình tham chiếu Scoreboard.
+Chương này truy vết hành vi động ở độ phân giải nano-giây của kịch bản tám cổng \textbf{\texttt{l2sw\_x8ports\_test}}, đối chiếu trực tiếp trên nền kiến trúc đã thiết lập ở Chương~\ref{ch:l2sw_tb_arch} cách khung Ethernet đi song song qua \textit{pipeline} phần cứng \texttt{il2sw\_core} và \textit{reference model} của khối \texttt{scoreboard}.
 
-Số liệu được trích từ lượt mô phỏng Cadence Xcelium (\texttt{xmsim(64) 25.09-s001}, \texttt{CDNS-UVM-1.2}, máy chủ \texttt{white}, thời gian chạy \texttt{00:01:51}, \texttt{seed = 1}) với tham số \texttt{+NUM\_TX\_\allowbreak PKTS=2}, \texttt{+LEN\_\allowbreak MODE=\allowbreak LEN\_INC}, \texttt{+LEN\_\allowbreak MIN=64}, \texttt{+LEN\_\allowbreak MAX=500}, \texttt{+UVM\_\allowbreak VERBOSITY=\allowbreak UVM\_HIGH} (cửa sổ sóng \texttt{+WAVE\_\allowbreak START=680000}, \texttt{+WAVE\_\allowbreak INTERVAL=50000}). Nhật ký trung tâm \texttt{sim.log} (\texttt{119.959} dòng) được đồng bộ với 8 tệp side-log (\texttt{RxGMAC.log}, \texttt{LKUP\_\allowbreak INPUT.log}, \texttt{LKUP\_\allowbreak OUTPUT.log}, \texttt{PBUF\_\allowbreak DEBUG.log}, \texttt{PPEDI\_\allowbreak INPUT.log}, \texttt{PPEDI\_\allowbreak OUTPUT.log}, \texttt{TxGMAC.log}, \texttt{SCB\_EDI.log}) trong tổng thời gian \textbf{1.129.165~ns}, đạt \textbf{16/16} gói khớp với \texttt{UVM\_ERROR = 0} và \texttt{UVM\_FATAL = 0}.
+Số liệu được trích từ lượt mô phỏng Cadence Xcelium (\texttt{xmsim(64) 25.09-s001}, \texttt{CDNS-UVM-1.2}, máy chủ \texttt{white}, thời gian chạy \texttt{00:01:51}, \texttt{seed = 1}) với tham số \texttt{+NUM\_TX\_\allowbreak PKTS=2}, \texttt{+LEN\_\allowbreak MODE=\allowbreak LEN\_INC}, \texttt{+LEN\_\allowbreak MIN=64}, \texttt{+LEN\_\allowbreak MAX=500}, \texttt{+UVM\_\allowbreak VERBOSITY=\allowbreak UVM\_HIGH} (cửa sổ sóng \texttt{+WAVE\_\allowbreak START=680000}, \texttt{+WAVE\_\allowbreak INTERVAL=50000}). File log trung tâm \texttt{sim.log} (\texttt{119.959} dòng) được đồng bộ với 8 side-log (\texttt{RxGMAC.log}, \texttt{LKUP\_\allowbreak INPUT.log}, \texttt{LKUP\_\allowbreak OUTPUT.log}, \texttt{PBUF\_\allowbreak DEBUG.log}, \texttt{PPEDI\_\allowbreak INPUT.log}, \texttt{PPEDI\_\allowbreak OUTPUT.log}, \texttt{TxGMAC.log}, \texttt{SCB\_EDI.log}) trong tổng thời gian \textbf{1.129.165~ns}, đạt \textbf{16/16} gói khớp với \texttt{UVM\_ERROR = 0} và \texttt{UVM\_FATAL = 0}.
 
 % =========================================================================
 % 4.1 MASTER EXECUTION TIMELINE IN SIM.LOG
@@ -52,16 +52,16 @@ Bảng~\ref{tab:ch4_master_timeline} liệt kê mốc thời gian, thời lượ
 \begin{tabular}{|>{\raggedright\arraybackslash}p{3.4cm}|>{\raggedright\arraybackslash}p{2.9cm}|>{\raggedright\arraybackslash}p{2.2cm}|>{\raggedright\arraybackslash}p{7.5cm}|}
 \hline
 \textbf{Giai đoạn trên Hình~\ref{fig:l2sw_simlog_timeline} / Pha UVM} & \textbf{Mốc thời gian (ns) \& dòng \texttt{sim.log}} & \textbf{Thời lượng (\% tổng)} & \textbf{Sự kiện kỹ thuật chính ghi nhận trong \texttt{sim.log}} \\ \hline
-\texttt{Stage A}: \texttt{build}, \texttt{connect}, \texttt{elab}, \texttt{run} & 0 \newline (L78--L18231) & 0~ns \newline (0,00\%) & Ngẫu nhiên hóa 4 cấu hình trong \texttt{create\_configs()}, sau đó tạo \texttt{env}, \texttt{rgm\_glb} và \texttt{model.build()} (5/7 khối); gắn \texttt{reg2eup} và frontdoor rộng; in cây UVM; bật 4 nguồn xung nhịp ($1.250\text{ MHz}$ MDI, $125\text{ MHz}$, $50\text{ MHz}$, $25\text{ MHz}$). \\ \hline
-\texttt{Stage B}: \texttt{reset\_phase} & 0 -- 602 \newline (L18232--L18326) & 602~ns \newline (0,05\%) & Khởi chạy \texttt{ehost}, tạo bảng 8b/10b; kéo \texttt{RST\_N = 0} giữ $101{,}536\text{ ns}$, giải trừ tại $101{,}537\text{ ns}$ kích hoạt \texttt{force pcs00..07}; chờ $500\text{ ns}$ ổn định. \\ \hline
-\texttt{Stage C}: \texttt{pre\_\allowbreak configure\_phase} & 602 -- 11.872 \newline (L18327--L18329) & 11.270~ns \newline (1,00\%) & Gọi \texttt{wait\_dut\_\allowbreak reset\_done()} chờ sườn lên tín hiệu reset cầu CPU nội bộ \texttt{ip1020.mpcrst\_} tại 11.872~ns. \\ \hline
+\texttt{Stage A}: \texttt{build}, \texttt{connect}, \texttt{elab}, \texttt{run} & 0 \newline (L78--L18231) & 0~ns \newline (0,00\%) & Ngẫu nhiên hóa 4 cấu hình trong \texttt{create\_configs()}, sau đó tạo \texttt{env}, \texttt{rgm\_glb} và \texttt{model.build()} (5/7 khối); gắn \texttt{reg2eup} và frontdoor rộng; in cây UVM; bật 4 nguồn \texttt{clock} ($1.250\text{ MHz}$ MDI, $125\text{ MHz}$, $50\text{ MHz}$, $25\text{ MHz}$). \\ \hline
+\texttt{Stage B}: \texttt{reset\_phase} & 0 -- 602 \newline (L18232--L18326) & 602~ns \newline (0,05\%) & Khởi chạy \texttt{ehost}, tạo bảng 8b/10b; kéo \texttt{RST\_N = 0} giữ $101{,}536\text{ ns}$, de-assert tại $101{,}537\text{ ns}$ kích hoạt \texttt{force pcs00..07}; chờ $500\text{ ns}$ ổn định. \\ \hline
+\texttt{Stage C}: \texttt{pre\_\allowbreak configure\_phase} & 602 -- 11.872 \newline (L18327--L18329) & 11.270~ns \newline (1,00\%) & Gọi \texttt{wait\_dut\_\allowbreak reset\_done()} chờ sườn lên tín hiệu reset của \textit{CPU bridge} \texttt{ip1020.mpcrst\_} tại 11.872~ns. \\ \hline
 \texttt{Stage D1}: \texttt{configure} (\texttt{pre\_load}, \texttt{glbl}, \texttt{gmac}) & 11.872 -- 14.400 \newline (L18330--L62555) & 2.528~ns \newline (0,22\%) & Khóa \texttt{TOKEN\_STOP = 1}; \texttt{model.reset/\allowbreak randomize/\allowbreak lock}; tính băm CRC12/CRC15/CRC41; ghi 3 thanh ghi GMAC (\texttt{txen}, \texttt{txfcsen}, \texttt{rxen = 0xFF}). \textit{Nền}: cả 8 cổng EVIP đạt \texttt{PCS\_SYNC = OK} đồng thời tại 11.907~ns (L62524--L62531). \\ \hline
 \texttt{Stage D2}: \texttt{configure} (\texttt{lkup\_cfg}) & 14.400 -- 461.180 \newline (L62556--L109224) & 446.780~ns \newline (39,57\%) & Dò \texttt{currdy} 33 lần (31.685~ns, hoàn tất tại 46.085~ns); nạp 8 mục MAC DDR (176 CSR), 8 luồng EFP/PTN/FEFP (128 CSR), Header/Def-EFP và CoS mặc định (106 CSR). \\ \hline
 \texttt{Stage D3}: \texttt{configure} (\texttt{tm\_cfg} Init) & 461.180 -- 599.580 \newline (L109225--L110753) & 138.400~ns \newline (12,26\%) & Kích hoạt \texttt{MASTER\_PEN.Active = 1} và 4 bộ khởi tạo danh sách liên kết bộ đệm; dò hoàn tất 112 lần đọc (\texttt{IntBuf} 36, \texttt{ExtBuf} 73, \texttt{DDR WrCache} 2, \texttt{MulVirBlock} 1). \\ \hline
 \texttt{Stage D4}: \texttt{configure} (\texttt{tm\_cfg} Pol/OLAG/Sched) & 599.580 -- 849.960 \newline (L110754--L113635) & 250.380~ns \newline (22,17\%) & Nạp Policer ($18\times 2$ CSR), bảng \texttt{PRTCOS} (64 CSR) và \texttt{LAGGRP\_PEN} (8 CSR ánh xạ \texttt{oefp} $\rightarrow$ \texttt{vpido}), Shaper/Scheduler cho 64 hàng đợi \texttt{Q64..127} (98 CSR). \\ \hline
 \texttt{Stage D5}: \texttt{configure} (\texttt{tm\_cfg} Quantum \& \texttt{post\_load}) & 849.960 -- 1.109.160 \newline (L113636--L117540) & 259.200~ns \newline (22,96\%) & Ghi 288 thanh ghi \texttt{schqtum\_pen\_\allowbreak reg[0..287] = 0x8000} (900~ns/lệnh); bỏ qua \texttt{edit\_cfg} (passive); xuất bảng \texttt{post\_load\_database}. \\ \hline
 \texttt{post\_cfg} + \texttt{pre\_main} & 1.109.160 -- 1.109.162 & 2~ns \newline (0,00\%) & Hai khoảng trễ chuẩn đồng bộ pha (\texttt{\#1000~ps} + \texttt{\#1000~ps} = 2~ns). \\ \hline
-\texttt{Stage E}: \texttt{main\_phase} (Lưu lượng 16 gói) & 1.109.162 -- 1.115.327 \newline (L117541--L119056) & 6.165~ns \newline (0,55\%) & Mở \texttt{TOKEN\_STOP = 0}; phát 8 gói \texttt{PKT[0]} (65~B) và 8 gói \texttt{PKT[1]} (66~B); mô hình tham chiếu và DUT hoàn tất đối chiếu 16/16 gói tin. \\ \hline
+\texttt{Stage E}: \texttt{main\_phase} (Lưu lượng 16 gói) & 1.109.162 -- 1.115.327 \newline (L117541--L119056) & 6.165~ns \newline (0,55\%) & Mở \texttt{TOKEN\_STOP = 0}; phát 8 gói \texttt{PKT[0]} (65~B) và 8 gói \texttt{PKT[1]} (66~B); \textit{reference model} và DUT hoàn tất đối chiếu 16/16 gói tin. \\ \hline
 \texttt{Stage F}: \texttt{wait\_\allowbreak test\_done} \& \texttt{report\_phase} & 1.115.327 -- 1.129.165 \newline (L119060--L119959) & 13.838~ns \newline (1,23\%) & Chu kỳ quét $20\ \mu\text{s}$ đầu tiên kết thúc tại 1.129.162~ns (\texttt{TX=16, RX=16}, khóa \texttt{TOKEN\_STOP = 1}); +3~ns pha đóng; \texttt{report\_phase} tại 1.129.165~ns (\textbf{PASSED}). \\ \hline
 \multicolumn{2}{|>{\raggedleft\arraybackslash}p{6.5cm}|}{\textbf{Tổng thời gian mô phỏng (\texttt{configure\_phase} = 97,18\%)}} & \textbf{1.129.165~ns (100\%)} & \textbf{16/16 gói tin khớp, 0 \texttt{UVM\_ERROR}, 0 \texttt{UVM\_FATAL}.} \\ \hline
 \end{tabular}
@@ -84,7 +84,7 @@ Theo cơ chế dựng cây thành phần và phân phối cấu hình ở Mục~
     \item \textbf{\texttt{allcfg@5587}} (L821--L1120): Định nghĩa định tuyến vòng 8 cổng \texttt{flow\_map2\_\allowbreak iefp[i] = i}, \texttt{flow\_map2\_\allowbreak oefp[i] = (i + 1) \% 8}, \texttt{efp\_map2\_\allowbreak fid[i] = i}, \texttt{efp\_map2\_\allowbreak vport[i] = i + 8} (\texttt{PORT\_OFFSET = 8} $\Rightarrow$ cổng ảo \texttt{8..15}), \texttt{efp\_vport\_\allowbreak map[i] = 36'h00000ff00}.
 \end{enumerate}
 
-Cần phân biệt ranh giới cấu hình: \texttt{evip\_trf\_cfg} chỉ điều phối phát lưu lượng ngõ vào (trường \texttt{evip\_trf\_cfg.\allowbreak flow\_map2\_\allowbreak porto} không được sử dụng), còn toàn bộ cổng ra trong phần cứng (\texttt{DDR MAC}, \texttt{LAGGRP\_PEN}) và Scoreboard (\texttt{user\_info.opid}) phụ thuộc duy nhất vào \texttt{allcfg.\allowbreak flow\_map2\_\allowbreak oefp[i]}. Sau đó \texttt{rgm\_glb@4473} bật chế độ rút gọn (\texttt{is\_rgm\_\allowbreak reduced\_active = UVM\_ACTIVE}: kích hoạt 5/7 khối \texttt{glbl}, \texttt{gmac}, \texttt{ethmon}, \texttt{lkup}, \texttt{buff}; giữ \texttt{edit}, \texttt{ethgen} thụ động), hoàn tất nối TLM/frontdoor (Bảng~\ref{tab:stage3_vif_matrix}) và bật bốn xung nhịp tại $0\text{ ns}$.
+Cần phân biệt ranh giới cấu hình: \texttt{evip\_trf\_cfg} chỉ điều phối phát lưu lượng ngõ vào (trường \texttt{evip\_trf\_cfg.\allowbreak flow\_map2\_\allowbreak porto} không được sử dụng), còn toàn bộ cổng ra trong phần cứng (\texttt{DDR MAC}, \texttt{LAGGRP\_PEN}) và Scoreboard (\texttt{user\_info.opid}) phụ thuộc duy nhất vào \texttt{allcfg.\allowbreak flow\_map2\_\allowbreak oefp[i]}. Sau đó \texttt{rgm\_glb@4473} bật chế độ rút gọn (\texttt{is\_rgm\_\allowbreak reduced\_active = UVM\_ACTIVE}: kích hoạt 5/7 khối \texttt{glbl}, \texttt{gmac}, \texttt{ethmon}, \texttt{lkup}, \texttt{buff}; giữ \texttt{edit}, \texttt{ethgen} thụ động), hoàn tất nối TLM/frontdoor (Bảng~\ref{tab:stage3_vif_matrix}) và bật bốn nguồn \texttt{clock} tại $0\text{ ns}$.
 
 \subsection{8-Port Static Unicast Ring Forwarding Map and Lookup Formula}
 
@@ -149,7 +149,7 @@ Hình~\ref{fig:mini_ch4_stages_bd} tóm lược các mốc thực thi thực t�
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=0.92\textwidth]{Input_picture/MINI_4_0_STAGES_BD_FLOW.png}
-\caption{Diễn tiến thực tế \texttt{Stages~B--D} trong \texttt{sim.log}: giải trừ reset (\texttt{101,537~ns}), \texttt{mpcrst\_} (\texttt{11.872~ns}), \texttt{PCS\_SYNC} (\texttt{11.907~ns}) và phân bổ 5 cụm giao dịch EUP của \texttt{dut\_cfg\_seq} (\texttt{1.057 CSR / 1.172 EUP}).}
+\caption{Diễn tiến thực tế \texttt{Stages~B--D} trong \texttt{sim.log}: de-assert reset (\texttt{101,537~ns}), \texttt{mpcrst\_} (\texttt{11.872~ns}), \texttt{PCS\_SYNC} (\texttt{11.907~ns}) và phân bổ 5 cụm giao dịch EUP của \texttt{dut\_cfg\_seq} (\texttt{1.057 CSR / 1.172 EUP}).}
 \label{fig:mini_ch4_stages_bd}
 \end{figure}
 
@@ -158,7 +158,7 @@ Hình~\ref{fig:mini_ch4_stages_bd} tóm lược các mốc thực thi thực t�
 Trên cơ chế pha reset và cấu hình đã mô tả ở Mục~\ref{sec:stage4}, lượt chạy \texttt{seed = 1} ghi nhận ba mốc đồng bộ phần cứng chính:
 
 \begin{itemize}
-    \item \textbf{\texttt{Stage~B} -- \texttt{reset\_phase} (0 -- 602~ns, L18232--L18326)}: Tại $0\text{ ns}$, \texttt{ehost} thường trú và 8 khối \texttt{m\_pcs\_gx} dựng bảng 8b/10b; \texttt{rst\_gen} (\texttt{L2SW\_RESET\_\allowbreak cfg@4552}) kéo \texttt{RST\_N = 0} trong $101{,}536\text{ ns}$ rồi giải trừ tại \textbf{101,537~ns}, kích hoạt \texttt{force pcs00..07} cùng vòng lặp \texttt{eup} driver, chờ \texttt{\#500ns} và hoàn tất tại \textbf{602~ns}.
+    \item \textbf{\texttt{Stage~B} -- \texttt{reset\_phase} (0 -- 602~ns, L18232--L18326)}: Tại $0\text{ ns}$, \texttt{ehost} thường trú và 8 khối \texttt{m\_pcs\_gx} dựng bảng 8b/10b; \texttt{rst\_gen} (\texttt{L2SW\_RESET\_\allowbreak cfg@4552}) kéo \texttt{RST\_N = 0} trong $101{,}536\text{ ns}$ rồi de-assert tại \textbf{101,537~ns}, kích hoạt \texttt{force pcs00..07} cùng vòng lặp \texttt{eup} driver, chờ \texttt{\#500ns} và hoàn tất tại \textbf{602~ns}.
     \item \textbf{\texttt{Stage~C} -- \texttt{pre\_\allowbreak configure\_phase} (602 -- 11.872~ns, L18327--L18329)}: Hàm \texttt{wait\_dut\_\allowbreak reset\_done()} (quá hạn $100\ \mu\text{s}$) bắt sườn lên \texttt{ip1020.mpcrst\_} tại \textbf{11.872~ns}.
     \item \textbf{Đầu \texttt{Stage~D1} và \texttt{PCS\_SYNC} (11.872 -- 11.907~ns)}: Test khóa \texttt{TOKEN\_STOP = 1}, chạy \texttt{model.reset/\allowbreak randomize/\allowbreak lock} và gọi \texttt{dut\_cfg\_seq}; song song đó, cả 8 cổng EVIP đạt \textbf{\texttt{PCS\_SYNC = OK}} (\texttt{PCS\_GX\_SYNC\_\allowbreak SYNC\_ACQUIRED\_1}) đồng thời tại \textbf{11.907~ns} (L62524--L62531, nằm ở đầu \texttt{Stage~D1}).
 \end{itemize}
@@ -232,29 +232,29 @@ Bảng~\ref{tab:ch4_19step_dut_cfg} tổng hợp đủ 19 bước thực thi, đ
 \section[Stage E: Packet Generation, TX/RX Path and RTL Pipeline]{Stage E: Packet Generation, TX Driving, Hardware Pipeline and RX Capture}
 \label{sec:ch4_stage_e}
 
-Hình~\ref{fig:l2sw_pkt0_trace} truy vết song song gói tin đại diện \textbf{Packet~\#0} (\texttt{PORT[0]} / \texttt{pid=8} $\rightarrow$ \texttt{PORT[1]} / \texttt{pid=9}) giữa mô hình tham chiếu Scoreboard và đường ống phần cứng 4 chặng trong \texttt{il2sw\_core}. Khung Ethernet 65~B gồm: \texttt{MAC\_DA = aaaa\_dddd\_0000} (6~B) $\mid$ \texttt{MAC\_SA = aaaa\_cccc\_0000} (6~B) $\mid$ \texttt{EtherType = 0x0600} (2~B) $\mid$ \texttt{l2\_pkt\_id = 16'h69cc} (2~B) $\mid$ tải tăng dần 45~B (\texttt{0x33..0x5f}) $\mid$ \texttt{FCS = 32'h3702\_3ad8} (4~B).
+Hình~\ref{fig:l2sw_pkt0_trace} truy vết song song gói tin đại diện \textbf{Packet~\#0} (\texttt{PORT[0]} / \texttt{pid=8} $\rightarrow$ \texttt{PORT[1]} / \texttt{pid=9}) giữa \textit{reference model} của khối \texttt{scoreboard} và \textit{pipeline} phần cứng 4 chặng trong \texttt{il2sw\_core}. Khung Ethernet 65~B gồm: \texttt{MAC\_DA = aaaa\_dddd\_0000} (6~B) $\mid$ \texttt{MAC\_SA = aaaa\_cccc\_0000} (6~B) $\mid$ \texttt{EtherType = 0x0600} (2~B) $\mid$ \texttt{l2\_pkt\_id = 16'h69cc} (2~B) $\mid$ tải tăng dần 45~B (\texttt{0x33..0x5f}) $\mid$ \texttt{FCS = 32'h3702\_3ad8} (4~B).
 
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=0.96\textwidth]{Input_picture/PIC10_SIMLOG_PKT0_TRACE.png}
-\caption{Sơ đồ khối truy vết hai làn song song cho Packet~\#0 (\texttt{PORT[0]} $\to$ \texttt{PORT[1]}, \texttt{l2\_pkt\_id = 16'h69cc}, 65~byte) giữa mô hình tham chiếu Scoreboard và đường ống phần cứng RTL; chi tiết bốn chặng phần cứng và chồng lấn \textit{cut-through} được bóc tách tại Hình~\ref{fig:mini_rtl_pipeline}.}
+\caption{Sơ đồ khối truy vết hai làn song song cho Packet~\#0 (\texttt{PORT[0]} $\to$ \texttt{PORT[1]}, \texttt{l2\_pkt\_id = 16'h69cc}, 65~byte) giữa \textit{reference model} của \texttt{scoreboard} và \textit{RTL pipeline}; chi tiết bốn chặng phần cứng và chồng lấn \textit{cut-through} được bóc tách tại Hình~\ref{fig:mini_rtl_pipeline}.}
 \label{fig:l2sw_pkt0_trace}
 \end{figure}
 
 \subsection{Stimulus Generation and L2-to-L1 Framing (1.109.162 ns)}
 
-Sau $+2\text{ ns}$ trễ đồng bộ (\texttt{post\_configure} + \texttt{pre\_main}), pha \texttt{main\_phase} kích hoạt chuỗi phát song song (Mục~\ref{sec:stage5}, Mục~\ref{sec:zoom_evip}) tại \textbf{1.109.162~ns} (\texttt{sim.log} L117541--L117657):
+Sau $+2\text{ ns}$ trễ đồng bộ (\texttt{post\_configure} + \texttt{pre\_main}), pha \texttt{main\_phase} kích hoạt các \texttt{sequence} phát song song (Mục~\ref{sec:stage5}, Mục~\ref{sec:zoom_evip}) tại \textbf{1.109.162~ns} (\texttt{sim.log} L117541--L117657):
 
 \begin{itemize}
-    \item \textbf{Kích hoạt toàn cục (\texttt{1.109.162~ns})}: Mở \texttt{TOKEN\_STOP = 0} $\to$ chạy đồng thời 8 chuỗi \texttt{test\_seq[0..7]}, 8 chuỗi \texttt{l2tol1\_seq[0..7]} và cặp \texttt{wait\_tx/rx\_done()} (chu kỳ quét \texttt{20.000~ns}).
-    \item \textbf{Sinh và đóng khung \texttt{PORT[0]} (\texttt{1.109.162~ns})}: \texttt{test\_seq[0]} xác nhận đủ thẻ bài Port--Flow--User $\to$ tạo \texttt{L2\_ETH\_PKT[0]} (\texttt{65~B}, \texttt{69cc}, \texttt{37023ad8}) $\to$ \texttt{l2tol1\_seq[0]} chèn 7~B Preamble (\texttt{0x55}) + 1~B SFD (\texttt{0xD5}), xuất \texttt{phy\_packet} \textbf{73~B} (\texttt{IPG = 12~B}).
+    \item \textbf{Kích hoạt toàn cục (\texttt{1.109.162~ns})}: Mở \texttt{TOKEN\_STOP = 0} $\to$ chạy đồng thời 8 \texttt{sequence} \texttt{test\_seq[0..7]}, 8 \texttt{sequence} \texttt{l2tol1\_seq[0..7]} và cặp \texttt{wait\_tx/rx\_done()} (chu kỳ quét \texttt{20.000~ns}).
+    \item \textbf{Sinh và đóng khung \texttt{PORT[0]} (\texttt{1.109.162~ns})}: \texttt{test\_seq[0]} xác nhận đủ \textit{token} Port--Flow--User $\to$ tạo \texttt{L2\_ETH\_PKT[0]} (\texttt{65~B}, \texttt{69cc}, \texttt{37023ad8}) $\to$ \texttt{l2tol1\_seq[0]} chèn 7~B Preamble (\texttt{0x55}) + 1~B SFD (\texttt{0xD5}), xuất \texttt{phy\_packet} \textbf{73~B} (\texttt{IPG = 12~B}).
 \end{itemize}
 
 \subsection{TX Serialization and Reference Tap (1.109.163 -- 1.109.767 ns)}
 
 \begin{itemize}
     \item \textbf{Phát GMII/PCS (\texttt{1.109.163 -- 1.109.747~ns})}: \texttt{m\_agent[0].\allowbreak m\_driver.\allowbreak m\_gmii} nhận \texttt{@977486} $\to$ tuần tự hóa 73~B ở $125\text{ MHz}$ ($8\text{ ns/B} \Rightarrow 584\text{ ns}$) qua \texttt{m\_pcs\_gx} (\texttt{/S/}, \texttt{/T/}, \texttt{/R/}) vào \texttt{pcs00\_rx}. Sau \texttt{IPG = 12~B} ($96\text{ ns}$), gói kế tiếp \texttt{PKT[1]} (\texttt{66~B}, \texttt{69cd}, \texttt{FCS = 6168cf40}) phát từ \texttt{1.109.843} đến \texttt{1.110.435~ns} ($592\text{ ns}$).
-    \item \textbf{Trích mẫu tham chiếu TX (\texttt{1.109.767~ns})}: \texttt{m\_driver.\allowbreak m\_gmii.mon} sao chép \texttt{origin\_trans} thành \texttt{@877968(@977486)} $\to$ đẩy vào \texttt{drv2scb\_fifo[0]} (L117776), khởi động nhánh tham chiếu.
+    \item \textbf{\textit{TX tap} tham chiếu (\texttt{1.109.767~ns})}: \texttt{m\_driver.\allowbreak m\_gmii.mon} sao chép \texttt{origin\_trans} thành \texttt{@877968(@977486)} $\to$ đẩy vào \texttt{drv2scb\_fifo[0]} (L117776), khởi động nhánh \textit{reference model}.
 \end{itemize}
 
 \subsection{RTL Hardware Pipeline (7 Side-Logs) and RX Monitor Capture}
@@ -264,19 +264,19 @@ Hình~\ref{fig:mini_rtl_pipeline}, Listing~\ref{lst:ch4_pkt0_logs} và Bảng~\r
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=0.92\textwidth]{Input_picture/MINI_4_2_RTL_PIPELINE.png}
-\caption{Chi tiết bốn chặng đường ống phần cứng \texttt{il2sw\_core} của Packet~\#0 (65~byte, tổng độ trễ $5.020\text{ ns}$ với \texttt{TM/PBUF} chiếm $41{,}3\%$) và hiện tượng chồng lấn \textit{cut-through} $235\text{ ns}$ tại \texttt{RxGMAC}.}
+\caption{Chi tiết bốn chặng \textit{pipeline} phần cứng \texttt{il2sw\_core} của Packet~\#0 (65~byte, tổng độ trễ $5.020\text{ ns}$ với \texttt{TM/PBUF} chiếm $41{,}3\%$) và hiện tượng chồng lấn \textit{cut-through} $235\text{ ns}$ tại \texttt{RxGMAC}.}
 \label{fig:mini_rtl_pipeline}
 \end{figure}
 
 \begin{enumerate}
-    \item \textbf{\texttt{RxGMAC} cắt xuyên (\texttt{1.109.512 -- 1.109.952~ns})}: Sau $24\text{ B} \times 8\text{ ns} = 192\text{ ns}$ trên dây + $157\text{ ns}$ ống = \textbf{349~ns}, Beat~0 SOP xuất sớm \textbf{235~ns} trước khi EVIP phát xong (\texttt{1.109.747~ns}); bus TDM 128-bit cấp Beat~0$\to$1 mất \textbf{176~ns} ($2\times 88\text{ ns}$), các nhịp \texttt{1..4} đều \textbf{88~ns/nhịp} (\texttt{nob=15,15,15,15,0} $\Rightarrow$ 65~B nạp song song vào \texttt{u\_plut} và \texttt{u\_pbuf}).
+    \item \textbf{\texttt{RxGMAC} \textit{cut-through} (\texttt{1.109.512 -- 1.109.952~ns})}: Sau $24\text{ B} \times 8\text{ ns} = 192\text{ ns}$ trên dây + $157\text{ ns}$ \textit{pipeline} = \textbf{349~ns}, Beat~0 SOP xuất sớm \textbf{235~ns} trước khi EVIP phát xong (\texttt{1.109.747~ns}); bus TDM 128-bit cấp Beat~0$\to$1 mất \textbf{176~ns} ($2\times 88\text{ ns}$), các nhịp \texttt{1..4} đều \textbf{88~ns/nhịp} (\texttt{nob=15,15,15,15,0} $\Rightarrow$ 65~B nạp song song vào \texttt{u\_plut} và \texttt{u\_pbuf}).
     \item \textbf{Tra cứu \texttt{u\_plut} (\texttt{1.110.472~ns})}: Sau \textbf{520~ns} từ EOP, \texttt{LKUP\_OUTPUT.log} khớp \texttt{crc15 = 0x720f} $\to$ xuất \texttt{ucast = 1, flood = 0, drop = 0}, \texttt{ivport = 8} (\texttt{iefp = 0}) $\to$ \texttt{ovport = 9} (\texttt{oefp = 1}) và \texttt{fid = 1} (RTL đánh từ~1).
-    \item \textbf{Đệm \texttt{TM/PBUF} \& \texttt{Q72} (\texttt{1.112.544 -- 1.112.896~ns})}: \texttt{u\_pbuf} tra \texttt{LAGGRP\_PEN[1] = 9} $\to$ xếp \textbf{\texttt{Q72}} ($8\times 9 + 0$) $\to$ xả trọn 5 nhịp (65~B) sang \texttt{u\_pedi}, chiếm \textbf{2.072~ns} (\textbf{41,3\%}, lớn nhất đường ống).
+    \item \textbf{Đệm \texttt{TM/PBUF} \& \texttt{Q72} (\texttt{1.112.544 -- 1.112.896~ns})}: \texttt{u\_pbuf} tra \texttt{LAGGRP\_PEN[1] = 9} $\to$ xếp \textbf{\texttt{Q72}} ($8\times 9 + 0$) $\to$ xả trọn 5 nhịp (65~B) sang \texttt{u\_pedi}, chiếm \textbf{2.072~ns} (\textbf{41,3\%}, lớn nhất \textit{pipeline}).
     \item \textbf{Cắt FCS tại \texttt{u\_pedi} \& tái tạo CRC-32 tại \texttt{TxGMAC} (\texttt{1.113.480 -- 1.113.744~ns})}: \texttt{u\_pedi} chủ động cắt 4~B FCS gốc, chỉ xuất \textbf{4 nhịp = 61~B} (\texttt{onob=15,15,15,12}, dừng tại \texttt{0x5f}) $\to$ \texttt{TxGMAC} (\texttt{upen\_txfcsen = 8'hFF}) tính lại và gắn mới \texttt{FCS = 37023ad8} lên \texttt{pcs01\_tx}.
     \item \textbf{Thu RX Monitor (\texttt{1.114.183~ns})}: \texttt{m\_agent[1].\allowbreak m\_monitor.\allowbreak m\_gmii} thu trọn \texttt{@880361} (65~B, FCS khớp \texttt{37023ad8}). Trên cả 8 cổng, loạt \texttt{PKT[0]} rời DUT trong \texttt{1.114.183 -- 1.114.519~ns}, loạt \texttt{PKT[1]} trong \texttt{1.114.895 -- 1.115.327~ns}.
 \end{enumerate}
 
-\begin{lstlisting}[language={}, caption={Trích đoạn đối chiếu nhật ký \texttt{sim.log} và 7 tệp side-log RTL cho Packet~\#0 (\texttt{PORT[0]} $\to$ \texttt{PORT[1]}, \texttt{l2\_pkt\_id = 16'h69cc}).}, label={lst:ch4_pkt0_logs}]
+\begin{lstlisting}[language={}, caption={Trích đoạn đối chiếu file log \texttt{sim.log} và 7 side-log RTL cho Packet~\#0 (\texttt{PORT[0]} $\to$ \texttt{PORT[1]}, \texttt{l2\_pkt\_id = 16'h69cc}).}, label={lst:ch4_pkt0_logs}]
 // --- 1. sim.log: EVIP TX Gen, Framing & GMII Drive (PORT[0]) ---
 @1109162ns test_seq[0]: <P[0]-F[0]-U[0]> Send L2_ETH_PKT[0]
   DA=aaaa_dddd_0000 SA=aaaa_cccc_0000 pkt_id=69cc fcs=37023ad8 len=65
@@ -319,7 +319,7 @@ Bảng~\ref{tab:ch4_pkt0_latency} tổng hợp ngân sách độ trễ của Pac
 \footnotesize
 \begin{tabular}{|>{\raggedright\arraybackslash}p{3.95cm}|>{\raggedright\arraybackslash}p{3.00cm}|>{\raggedright\arraybackslash}p{3.35cm}|>{\centering\arraybackslash}p{1.60cm}|>{\raggedright\arraybackslash}p{4.00cm}|}
 \hline
-\textbf{Chặng trong đường ống} & \textbf{Tệp log đối chiếu} & \textbf{Mốc thời gian (ns)} & \textbf{Độ trễ (ns)} & \textbf{Tỷ trọng \& Đặc điểm kỹ thuật} \\ \hline
+\textbf{Chặng trong \textit{pipeline}} & \textbf{Tệp log đối chiếu} & \textbf{Mốc thời gian (ns)} & \textbf{Độ trễ (ns)} & \textbf{Tỷ trọng \& Đặc điểm kỹ thuật} \\ \hline
 PCS + \texttt{RxGMAC} (tới Beat~0 SOP) & \texttt{sim.log} $\to$ \texttt{RxGMAC.log} & 1.109.163 -- 1.109.512 & 349 & 7,0\% -- $192\text{ ns}$ dây (24~B) + $157\text{ ns}$ ống; \textit{cut-through} sớm 235~ns. \\ \hline
 Truyền 5 nhịp ngõ vào (SOP $\to$ EOP) & \texttt{RxGMAC.log}, \texttt{LKUP\_\allowbreak INPUT.log} & 1.109.512 -- 1.109.952 & 440 & 8,8\% -- Beat~0$\to$1: 176~ns; Beat~1$\to$4: 88~ns/nhịp (5 nhịp = 65~B). \\ \hline
 Tra cứu \texttt{u\_plut} (\texttt{iBUS1} $\to$ \texttt{oBUS1}) & \texttt{LKUP\_\allowbreak INPUT} $\to$ \texttt{LKUP\_\allowbreak OUTPUT} & 1.109.952 -- 1.110.472 & 520 & 10,4\% -- Khớp \texttt{crc15=0x720f}, xuất \texttt{ovport=9, oefp=1, fid=1}. \\ \hline
@@ -344,19 +344,19 @@ Hình~\ref{fig:mini_scb_dual_datapath} trực quan hóa chuỗi kế thừa đ�
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=0.92\textwidth]{Input_picture/MINI_4_3_SCB_DUAL_DATAPATH.png}
-\caption{Chuỗi định danh đối tượng hai nhánh song song của Packet~\#0 trong \texttt{l2sw\_scb}: nhánh mô hình tham chiếu (\texttt{@877968} $\to$ \texttt{@978105} $\to$ \texttt{@978146} $\to$ \texttt{scb\_u\_\allowbreak fifo[0*8+1]}, chờ $4.411\text{ ns}$) hội tụ với nhánh thực tế DUT (\texttt{@880361} $\to$ \texttt{@978233} $\to$ \texttt{@978245} $\to$ \texttt{from\_mon\_\allowbreak fifo[1]}) tại \texttt{end\_sb.\allowbreak user\_compare(1, 0)}.}
+\caption{Chuỗi định danh đối tượng hai nhánh song song của Packet~\#0 trong \texttt{l2sw\_scb}: nhánh \textit{reference model} (\texttt{@877968} $\to$ \texttt{@978105} $\to$ \texttt{@978146} $\to$ \texttt{scb\_u\_\allowbreak fifo[0*8+1]}, chờ $4.411\text{ ns}$) hội tụ với nhánh thực tế DUT (\texttt{@880361} $\to$ \texttt{@978233} $\to$ \texttt{@978245} $\to$ \texttt{from\_mon\_\allowbreak fifo[1]}) tại \texttt{end\_sb.\allowbreak user\_compare(1, 0)}.}
 \label{fig:mini_scb_dual_datapath}
 \end{figure}
 
 \begin{itemize}
-    \item \textbf{Giải đóng gói \& gắn siêu dữ liệu (\texttt{1.109.767~ns}, $0\text{ ns}$)}: \texttt{@877968} qua \texttt{drv\_if\_sb} thành \texttt{@978105} (65~B, \texttt{69cc}, \texttt{37023ad8}), bọc thành \texttt{@978146} tại \texttt{clas\_ig\_sb}; \texttt{lkup\_sb} gắn \texttt{user\_info} (\texttt{user\_id=0, opid=1, fid=0, vpido=9}) và \texttt{flow\_info} (\texttt{Q=72, vpmap=0x0ff00}).
+    \item \textbf{Giải đóng gói \& gắn \textit{metadata} (\texttt{1.109.767~ns}, $0\text{ ns}$)}: \texttt{@877968} qua \texttt{drv\_if\_sb} thành \texttt{@978105} (65~B, \texttt{69cc}, \texttt{37023ad8}), bọc thành \texttt{@978146} tại \texttt{clas\_ig\_sb}; \texttt{lkup\_sb} gắn \texttt{user\_info} (\texttt{user\_id=0, opid=1, fid=0, vpido=9}) và \texttt{flow\_info} (\texttt{Q=72, vpmap=0x0ff00}).
     \item \textbf{Đổi làn sớm \& hàng đợi lệch 64 (\texttt{1.109.767} $\to$ \texttt{1.109.772~ns}, $+5\text{ ns}$)}: \texttt{cle\_ig\_sb} đổi làn đơn hướng \texttt{P[0]} $\to$ \texttt{P[1]} (Mục~\ref{sec:zoom_scb}); \texttt{swf\_qm\_sb[1]} xếp vào \textbf{\texttt{Q[8]}} ($8\times\text{opid}+0$, lệch đúng \texttt{64} so với \texttt{Q72} tại~(\ref{eq:ch4_queue_id_formula})), vòng quét \texttt{\#5ns} xả sang \texttt{swf\_fifo[1]} tại \textbf{1.109.772~ns}.
     \item \textbf{Bypass biên tập \& hàng đợi chờ (\texttt{1.109.772~ns})}: \texttt{edit\_sb} (\texttt{UVM\_PASSIVE}, \texttt{edit\_\allowbreak bypass\_en=1}) giữ nguyên 65~B (\texttt{SCB\_EDI.log}) rồi đưa \texttt{@978146} vào \texttt{scb\_u\_\allowbreak fifo[0*8+1]}, chờ \textbf{4.411~ns} đợi gói DUT.
     \item \textbf{Nhánh thực tế DUT (\texttt{1.114.183~ns}, $0\text{ ns}$)}: \texttt{@880361} qua \texttt{mon\_if\_sb} xác nhận \texttt{ETH\_VIP\_\allowbreak TRANS\_ERR\_NONE} (\texttt{@978233}), được \texttt{cle\_dut\_eg\_sb} bọc thành \texttt{@978245} đẩy vào \texttt{from\_mon\_\allowbreak fifo[1]}.
     \item \textbf{Hội tụ \& đối chiếu 65~B (\texttt{1.114.183~ns})}: \texttt{end\_sb} tìm \texttt{user\_id=0} qua \texttt{search\_\allowbreak user\_id(DA, SA)}, gọi \texttt{user\_\allowbreak compare(1, 0)} kiểm \texttt{opid=1}, \texttt{l2\_pkt\_\allowbreak id=16'h69cc} và \texttt{act\_trans.\allowbreak compare(\allowbreak exp\_trans)==1} trọn 65~B kèm FCS $\Rightarrow$ \textbf{\texttt{P[1]-U[0] MATCHED}}.
 \end{itemize}
 
-\begin{lstlisting}[language={}, caption={Trích đoạn đối chiếu nhánh mô hình tham chiếu và nhánh thực tế cho Packet~\#0 tại \texttt{sim.log}.}, label={lst:ch4_scb_match}]
+\begin{lstlisting}[language={}, caption={Trích đoạn đối chiếu nhánh \textit{reference model} và nhánh thực tế cho Packet~\#0 tại \texttt{sim.log}.}, label={lst:ch4_scb_match}]
 // --- Expected Branch: TX Monitor -> Ref-Model Stages -> end_sb ---
 @1109767ns scb.drv_if_sb [SCB] P[0] put T[0] @978105(@877968)
   <l2_pkt_id='h69cc> <fcs=37023ad8> <PACKET.size=65>
@@ -416,7 +416,7 @@ Sau $+3\text{ ns}$ pha đóng (\texttt{post\_main} $+1$, \texttt{pre\_shutdown} 
   left=7pt, right=7pt, top=5pt, bottom=5pt,
   breakable
 ]
-Tại \texttt{\$finish(1)} (\texttt{1129165 NS + 58}), \texttt{UVM\_WARNING = 10.967} chủ yếu là cảnh báo lành tính từ khóa bản đồ địa chỉ UVM RAL trên \texttt{67.828} thanh ghi (\texttt{[RegModel]=12.018} tổng \texttt{INFO+WARN}, 5 \texttt{[UVM/RSRC/NOREGEX]}, 1 \texttt{[TYPDUP]}), không liên quan lỗi dữ liệu. Trạng thái \textbf{\texttt{PASSED}} được xác lập đồng thời bởi 4 tiêu chí: (i) \texttt{UVM\_ERROR = UVM\_FATAL = 0}; (ii) bảo toàn \texttt{16/16} trên mọi phân khối SCB và \texttt{swf\_qm\_sb[0..7]}; (iii) khớp từng byte \texttt{16/16} (\texttt{1.048~B}, \texttt{drop = mismatch = 0}) tại \texttt{end\_sb}; và (iv) kiểm chứng chéo toàn vẹn trên 7 side-log RTL.
+Tại \texttt{\$finish(1)} (\texttt{1129165 NS + 58}), \texttt{UVM\_WARNING = 10.967} chủ yếu là cảnh báo lành tính từ khóa \textit{address map} UVM RAL trên \texttt{67.828} thanh ghi (\texttt{[RegModel]=12.018} tổng \texttt{INFO+WARN}, 5 \texttt{[UVM/RSRC/NOREGEX]}, 1 \texttt{[TYPDUP]}), không liên quan lỗi dữ liệu. Trạng thái \textbf{\texttt{PASSED}} được xác lập đồng thời bởi 4 tiêu chí: (i) \texttt{UVM\_ERROR = UVM\_FATAL = 0}; (ii) bảo toàn \texttt{16/16} trên mọi phân khối SCB và \texttt{swf\_qm\_sb[0..7]}; (iii) khớp từng byte \texttt{16/16} (\texttt{1.048~B}, \texttt{drop = mismatch = 0}) tại \texttt{end\_sb}; và (iv) kiểm chứng chéo toàn vẹn trên 7 side-log RTL.
 \end{tcolorbox}
 
 Chuỗi định lượng trên --- nút thắt cấu hình $97{,}18\%$, phân tách \texttt{allcfg.\allowbreak flow\_map2\_\allowbreak oefp}, băm 56-bit \texttt{crc15\_mode1\_\allowbreak 56bit} cùng bảng bắt buộc \texttt{LAGGRP\_PEN}, độ trễ $5.020\text{ ns}$ ($41{,}3\%$ tại \texttt{TM/PBUF}) và độ lệch hàng đợi $64$ giữa \texttt{Q72} và \texttt{Q[8]} --- cung cấp nền tảng trực tiếp cho Chương~5: thiết kế và kiểm chứng định tuyến tĩnh \texttt{MAC\_DA} qua 4 cổng với ánh xạ cổng ngẫu nhiên (\textit{Random Port Map}).

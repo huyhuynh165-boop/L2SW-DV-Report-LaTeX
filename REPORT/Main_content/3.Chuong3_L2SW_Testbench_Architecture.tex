@@ -1,6 +1,111 @@
 \chapter{L2SW Testbench Architecture}\label{ch:l2sw_tb_arch}
 
-Môi trường kiểm chứng vi mạch chuyển mạch Ethernet Lớp 2 tám cổng (\textbf{\texttt{L2SW8G}}) được xây dựng theo phương pháp luận UVM, tích hợp giao tiếp vi xử lý (\texttt{EUP}), tám kênh Ethernet song công (\texttt{EVIP}), mô hình thanh ghi (\texttt{RGM}) và khối đối chiếu dữ liệu (\texttt{Scoreboard}). Chương này phân tích kiến trúc testbench trên kịch bản \textbf{\texttt{l2sw\_x8ports\_test}} theo sáu giai đoạn vòng đời mô phỏng (Mục~\ref{sec:stage0}--\ref{sec:stage5}), sau đó bóc tách bốn phân hệ cốt lõi (Mục~\ref{sec:zoom_in}).
+Môi trường kiểm chứng vi mạch Ethernet Layer-2 Switch tám port (\textbf{\texttt{L2SW8G}}) được xây dựng theo phương pháp luận UVM. Chương này trước hết trình bày cấu trúc khung Ethernet chuẩn IEEE 802.3 và luồng biến đổi khung qua bốn giai đoạn xử lý phần cứng bên trong lõi \texttt{il2sw\_core} (Mục~\ref{sec:proj_overview}); tiếp theo phân tích kiến trúc testbench trên kịch bản chuẩn \textbf{\texttt{l2sw\_x8ports\_test}} qua sáu giai đoạn vòng đời mô phỏng UVM (Mục~\ref{sec:stage0}--\ref{sec:stage5}).
+
+% =========================================================================
+% 3.1 PROJECT OVERVIEW, ETHERNET FRAME FORMAT & SWITCH ARCHITECTURE
+% =========================================================================
+\section{Project Overview, Ethernet Frame Format and Switch Architecture}\label{sec:proj_overview}
+
+Dự án \textbf{\texttt{L2SW8G}} tập trung kiểm chứng chức năng chuyển mạch Layer-2 của vi mạch Ethernet Switch 8 port tốc độ $1\text{ Gbps}$ song công trên mỗi cổng (Hình~\ref{fig:l2sw_chip_overview}). Ở mức chip, DUT tích hợp khối lõi chuyển mạch (\textit{Switch core}), tám bộ thu/phát nối tiếp \texttt{SerDes} (\textit{Serializer/Deserializer}) giao tiếp chuẩn \texttt{SGMII} (\textit{Serial GMII}), khối tạo \texttt{clock} nội bộ \texttt{PLLs} nhận xung tham chiếu \texttt{REF CLKS} và giao diện \texttt{CPU Interface} kết nối với \texttt{CPU bus} ngoài. Mọi khung tin đi qua vi mạch đều tuân theo định dạng IEEE 802.3 (Mục~\ref{subsec:proj_eth_frame}) và được xử lý qua bốn giai đoạn phần cứng trong lõi \texttt{il2sw\_core} (Mục~\ref{subsec:proj_hl_arch}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.55\textwidth]{Input_picture/L2SW8G_CHIP_OVERVIEW.png}
+\caption{Sơ đồ khối tổng quan vi mạch \texttt{L2SW8G}: lõi chuyển mạch (\textit{Switch core}), tám kênh \texttt{SerDes}/\texttt{SGMII}, khối tạo xung \texttt{PLLs} (\texttt{REF CLKS}) và giao diện \texttt{CPU Interface} (\texttt{CPU bus}).}
+\label{fig:l2sw_chip_overview}
+\end{figure}
+\FloatBarrier
+
+% -------------------------------------------------------------------------
+\subsection{IEEE 802.3 Ethernet Wire Frame Format}\label{subsec:proj_eth_frame}
+
+Dữ liệu giao tiếp giữa \texttt{EVIP} (\textit{Ethernet Verification IP}) và 8 cổng của \texttt{L2SW8G} tuân theo định dạng khung Ethernet IEEE 802.3, ánh xạ qua ba lớp biểu diễn như Hình~\ref{fig:l2sw_eth_frame}:
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.98\textwidth]{Input_picture/MINI_3_00B_ETH_FRAME_FORMAT.png}
+\caption{Cấu trúc khung Ethernet chuẩn IEEE 802.3 trên đường dây và quy trình ánh xạ ba lớp bên trong \texttt{L2SW8G} trên gói mẫu $65\text{ B}$ (\texttt{L2 Packet} $\rightarrow$ \texttt{L1 Wire / PCS 8b+K} $\rightarrow$ \texttt{Core 128-bit TDM Bus}).}
+\label{fig:l2sw_eth_frame}
+\end{figure}
+\FloatBarrier
+
+\begin{itemize}[itemsep=2pt, topsep=3pt]
+    \item \textbf{Phần đồng bộ lớp vật lý L1 ($8\text{ B}$)}: Gồm \textbf{Preamble} ($7\text{ B}$ \texttt{0x55}, đồng bộ pha \texttt{clock}) và \textbf{SFD} (\textit{Start Frame Delimiter} -- $1\text{ B}$ \texttt{0xD5}, đánh dấu byte kế tiếp là đầu khung Tầng~2).
+    \item \textbf{Khung Ethernet Tầng~2 (L2, tối thiểu $64\text{ B}$ theo chuẩn IEEE 802.3)}:
+    \begin{itemize}[itemsep=1pt, topsep=2pt]
+        \item \texttt{MAC\_DA} ($6\text{ B}$) và \texttt{MAC\_SA} ($6\text{ B}$): Địa chỉ MAC đích (dùng tra tuyến tại \texttt{u\_plut}) và địa chỉ MAC nguồn.
+        \item Thẻ \textbf{VLAN} (\textit{Virtual LAN}, $0/4/8\text{ B}$ tùy chọn): Gồm thẻ dịch vụ ngoài \texttt{STAG} và thẻ khách hàng trong \texttt{CTAG} phân tách luồng mạng ảo.
+        \item \textbf{EtherType} ($2\text{ B}$): Trường định danh loại giao thức hoặc độ dài tải mang trong khung (ví dụ \texttt{0x0600}).
+        \item \textbf{Payload \& PAD} (\textit{Padding}): Vùng dữ liệu tải chính; nếu khung L2 $< 64\text{ B}$, mạch phát tự chèn byte đệm \texttt{0x00} (\texttt{PAD}).
+        \item \textbf{FCS} (\textit{Frame Check Sequence}, $4\text{ B}$): Mã kiểm lỗi \texttt{CRC-32} (đa thức \texttt{0x04C11DB7}) phủ từ \texttt{MAC\_DA} tới hết \texttt{Payload}/\texttt{PAD}.
+    \end{itemize}
+    \item \textbf{Khoảng nghỉ IPG ($12\text{ B}$) và ánh xạ 3 lớp trong \texttt{L2SW8G}}: Giữa hai khung liên tiếp luôn chèn \textbf{IPG} (\textit{Inter-Packet Gap}, $12\text{ B} = 96\text{ ns}$ ở $125\text{ MHz}$). Ở biên \texttt{EVIP}--\texttt{DUT}, mỗi khung L2 $65\text{ B}$ mở rộng thành $73\text{ B}$ L1 theo chuẩn \textbf{Clause 36} \texttt{8b+K} (thay Preamble đầu bằng \texttt{/S/}, đóng đuôi \texttt{/T/R/}, rỗi \texttt{/I/}), trước khi vào lõi thành $5$ nhịp bus \texttt{TDM} (\textit{Time-Division Multiplexing}) rộng 128-bit (\texttt{B0..B4}, \texttt{nob = 15, 15, 15, 15, 0}).
+\end{itemize}
+
+% -------------------------------------------------------------------------
+\needspace{10\baselineskip}
+\subsection{Four-Stage Packet Processing Pipeline in \texttt{il2sw\_core}}\label{subsec:proj_hl_arch}
+
+Bên trong lõi chuyển mạch \texttt{il2sw\_core}, mọi khung Ethernet đi qua bốn giai đoạn xử lý phần cứng trên nền bus chia thời \texttt{TDM} 128-bit (mỗi nhịp truyền --- \textit{beat} --- chở tối đa $16\text{ B}$), trong đó nhánh phân tích header (\texttt{u\_plut}) chạy song song với kho đệm dữ liệu (\texttt{u\_pbuf}) trước khi qua khối biên tập và phát ngõ ra (Hình~\ref{fig:l2sw_core_4stages}):
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=1.0\textwidth]{Input_picture/MINI_3_01_IL2SW_CORE_4STAGES.png}
+\caption{Tổng quan quy trình xử lý gói tin qua bốn giai đoạn phần cứng bên trong lõi chuyển mạch \texttt{il2sw\_core}: tách nhánh song song từ \texttt{u\_port} (\texttt{RxGMAC}) sang \texttt{u\_plut} (\texttt{LKUP}) và \texttt{u\_pbuf} (\texttt{TM/PBUF}), trước khi biên tập tại \texttt{u\_pedi} và tái tạo \texttt{CRC-32} ra dây tại \texttt{TxGMAC}.}
+\label{fig:l2sw_core_4stages}
+\end{figure}
+\FloatBarrier
+
+Dưới đây là chức năng của từng khối kèm minh họa sự biến đổi cấu trúc khung Ethernet tại mỗi giai đoạn:
+
+\needspace{10\baselineskip}
+\paragraph{1. \texttt{u\_port} (\textbf{GMAC} -- \textit{Gigabit Media Access Controller} nhánh thu \texttt{RxGMAC} kèm tầng \textbf{PCS} -- \textit{Physical Coding Sublayer}).}
+Loại bỏ phần đồng bộ vật lý đầu khung, chuyển dòng byte từ dây $125\text{ MHz}$ vào bus \texttt{TDM} 128-bit kèm chỉ báo số byte hợp lệ \textbf{\texttt{nob}} (\textit{number of bytes} trừ 1) và cờ đầu/cuối khung \textbf{\texttt{SOP/EOP}} (\textit{Start/End of Packet}); đồng thời áp dụng cơ chế \textbf{\textit{cut-through}} để đẩy nhịp đầu tiên sang lõi ngay khi FIFO đầu vào gom đủ $16\text{ B}$ thay vì đợi hết khung (Hình~\ref{fig:l2sw_s1_uport_rx}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=1.0\textwidth]{Input_picture/MINI_3_01A_STAGE1_UPORT_RX.png}
+\caption{Minh họa biến đổi khung Ethernet tại Giai đoạn 1 (\texttt{u\_port} / \texttt{RxGMAC}): bóc đồng bộ vật lý \texttt{/S/}, \texttt{Preamble}, \texttt{SFD}, \texttt{/T/R/} và đóng gói $65\text{ B}$ L2 thành $5$ nhịp bus \texttt{TDM} 128-bit (\texttt{B0..B4}) theo cơ chế \textit{cut-through}.}
+\label{fig:l2sw_s1_uport_rx}
+\end{figure}
+\FloatBarrier
+
+\needspace{10\baselineskip}
+\paragraph{2. \texttt{u\_plut} (\textbf{LKUP} -- \textit{Packet Lookup Table}).}
+Tra bảng điểm kết nối đầu vào \textbf{EFP} (\textit{Ethernet Flow Point}) để xác định miền lọc địa chỉ MAC \textbf{FID} (\textit{Filtering Identifier}), sau đó băm khóa \texttt{\{FID, MAC\_DA\}} tra bảng MAC trên bộ nhớ \textbf{DDR} (\textit{Double Data Rate}) nhằm chốt cổng ra mục tiêu, mức ưu tiên dịch vụ hoặc quyết định hủy gói (Hình~\ref{fig:l2sw_s2_uplut_lkup}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=1.0\textwidth]{Input_picture/MINI_3_01B_STAGE2_UPLUT_LKUP.png}
+\caption{Minh họa xử lý khung Ethernet tại Giai đoạn 2 (\texttt{u\_plut} / \texttt{LKUP}): trích xuất phần đầu từ nhịp \texttt{B0} để tra \texttt{EFP/FID} và băm bảng MAC trên \texttt{DDR}, gắn siêu dữ liệu định tuyến (\texttt{ovport}, \texttt{oefp}, \texttt{CoS}) trong khi dữ liệu gói giữ nguyên.}
+\label{fig:l2sw_s2_uplut_lkup}
+\end{figure}
+\FloatBarrier
+
+\needspace{10\baselineskip}
+\paragraph{3. \texttt{u\_pbuf} (\textbf{TM/PBUF} -- \textit{Packet Buffer \& Traffic Manager}).}
+Lưu giữ tạm các \textit{beat} dữ liệu trong bộ đệm chia sẻ trong lúc chờ kết quả tra cứu từ \texttt{u\_plut}, sau đó ánh xạ sang hàng đợi phần cứng (\texttt{Q64..Q120}) theo nhóm cổng ra \textbf{LAGGRP} (\textit{Link Aggregation Group}) và mức ưu tiên, rồi lập lịch xả gói về cổng đích (Hình~\ref{fig:l2sw_s3_upbuf_tm}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=1.0\textwidth]{Input_picture/MINI_3_01C_STAGE3_UPBUF_TM.png}
+\caption{Minh họa lưu đệm và lập lịch khung Ethernet tại Giai đoạn 3 (\texttt{u\_pbuf} / \texttt{TM}): giữ nguyên $5$ nhịp \texttt{TDM} (\texttt{65~B} L2) trong RAM chia sẻ, ánh xạ \texttt{LAGGRP} + \texttt{CoS} vào hàng đợi phần cứng rồi xả sang làn cổng đích \texttt{vpido}.}
+\label{fig:l2sw_s3_upbuf_tm}
+\end{figure}
+\FloatBarrier
+
+\needspace{10\baselineskip}
+\paragraph{4. \texttt{u\_pedi} (\textit{Packet Editor}) $\rightarrow$ \texttt{u\_port} (\texttt{TxGMAC}).}
+Thực hiện chỉnh sửa thẻ \texttt{VLAN} hoặc trường \textbf{QoS} (\textit{Quality of Service}) khi được bật (chạy bypass trong kịch bản kiểm chứng chuyển tiếp thuần), mặc định cắt bỏ 4~B mã kiểm lỗi cũ để khối \texttt{TxGMAC} phía sau tính lại \texttt{CRC-32} mới và đóng gói phát ra dây (Hình~\ref{fig:l2sw_s4_upedi_txgmac}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=1.0\textwidth]{Input_picture/MINI_3_01D_STAGE4_UPEDI_TXGMAC.png}
+\caption{Minh họa biến đổi khung Ethernet tại Giai đoạn 4 (\texttt{u\_pedi} $\to$ \texttt{u\_port TxGMAC}): cắt bỏ $4\text{ B}$ \texttt{FCS} gốc ($5$ nhịp $65\text{ B} \to 4$ nhịp $61\text{ B}$), tính lại \texttt{CRC-32} mới và đóng khung \texttt{Preamble/SFD/Clause 36 8b+K} ($73\text{ B} + 12\text{ B IPG}$) ra dây.}
+\label{fig:l2sw_s4_upedi_txgmac}
+\end{figure}
+\FloatBarrier
 
 % =========================================================================
 % 3.1 STAGE 0: STATIC ELABORATION & VIRTUAL IF REGISTRATION (TIME 0)
@@ -22,9 +127,9 @@ Tại giai đoạn lắp ghép tĩnh (\textit{Elaboration}) đến $t = 0$ (Hìn
 Trong \texttt{testtop}, các thành phần tĩnh của hệ thống được khởi tạo và kết nối trực tiếp ngay từ lúc biên dịch:
 
 \begin{itemize}
-    \item \textbf{Khối DUT \texttt{l2sw\_top : L2SW8G}}: Khởi tạo vi mạch chuyển mạch gồm khối \texttt{clk/reset} (\texttt{clk\_wiz\_0}, \texttt{rst}), khối vi xử lý (\texttt{ip1020}), khối core \texttt{il2sw\_core} (gồm 4 khối chính \texttt{u\_port}, \texttt{u\_plut}, \texttt{u\_pbuf}, \texttt{u\_pedi}) cùng các chân \texttt{CLK/RST}.
-    \item \textbf{Các khối \texttt{interface}}: Gồm giao diện bus CPU (\texttt{eup\_if}), giao diện reset (\texttt{rst\_if}), ba giao diện xung nhịp (\texttt{clock\_if} $25/50/125\text{ MHz}$), các giao diện phụ trợ (\texttt{l2sw\_misc\_if}, \texttt{evip\_misc\_if}) và mảng 8 cổng Ethernet \texttt{l2sw\_top\_\allowbreak if\_conn} (\texttt{EVIP[0..7].\allowbreak phy\_if}).
-    \item \textbf{Khối giám sát RTL (\texttt{l2sw\_debug\_log})}: Gắn các điểm dò thụ động vào khối core \texttt{il2sw\_core} để hỗ trợ ghi nhận trạng thái nội bộ trong quá trình mô phỏng.
+    \item \textbf{Khối DUT \texttt{l2sw\_top : L2SW8G}}: Khởi tạo chip gồm khối \texttt{clk/reset} (\texttt{clk\_wiz\_0}, \texttt{rst}), khối \textit{CPU bridge} (\texttt{ip1020}) và khối core \texttt{il2sw\_core} (gồm bốn phân khối \texttt{u\_port} [GMAC/PCS], \texttt{u\_plut} [LKUP], \texttt{u\_pbuf} [TM/PBUF] và \texttt{u\_pedi} [Packet Editor]), cùng các chân \texttt{CLK/RST}.
+    \item \textbf{Các khối \texttt{interface}}: Gồm \texttt{interface} bus CPU (\texttt{eup\_if}), \texttt{reset} (\texttt{rst\_if}), ba \texttt{clock\_if} ($25/50/125\text{ MHz}$), các \texttt{interface} phụ trợ (\texttt{l2sw\_misc\_if}, \texttt{evip\_misc\_if}) và mảng 8 port Ethernet \texttt{l2sw\_top\_\allowbreak if\_conn} (\texttt{EVIP[0..7].\allowbreak phy\_if}).
+    \item \textbf{Khối debug log RTL (\texttt{l2sw\_debug\_log})}: Gắn các \textit{probe} thụ động vào khối core \texttt{il2sw\_core} để hỗ trợ ghi nhận trạng thái nội bộ trong quá trình mô phỏng.
 \end{itemize}
 
 Ở giai đoạn này, toàn bộ tầng kiểm chứng UVM (\texttt{uvm\_test\_top}) chưa được tạo ra và đang chờ lệnh \texttt{run\_test()} kích hoạt.
@@ -52,7 +157,7 @@ Trước khi chuyển quyền điều khiển sang UVM tại $t = 0$, các khố
 % =========================================================================
 \section{Stage 1: Test Constructor Chain and UVM Factory Registration}\label{sec:stage1}
 
-Tại $t = 0$, sau khi \texttt{run\_test()} được gọi, \texttt{UVM Factory} khởi tạo đối tượng gốc \texttt{uvm\_test\_top} (\texttt{l2sw\_x8ports\_test}). Chuỗi hàm tạo \texttt{new()} thực thi tuần tự từ lớp cha xuống lớp con qua bốn tầng kế thừa để khởi tạo \textit{seed} và nạp đầy đủ 13 luật \textit{type override} vào bảng \texttt{UVM Factory} trước khi bước vào \texttt{build\_phase()} (Hình~\ref{fig:l2sw_stage1_pic1}):
+Tại $t = 0$, sau khi \texttt{run\_test()} được gọi, \texttt{UVM Factory} khởi tạo đối tượng gốc \texttt{uvm\_test\_top} (\texttt{l2sw\_x8ports\_test}). Chuỗi \textit{constructor} \texttt{new()} thực thi tuần tự từ lớp cha xuống lớp con qua bốn tầng kế thừa để khởi tạo \textit{seed} và nạp đầy đủ 13 luật \textit{type override} vào bảng \texttt{UVM Factory} trước khi bước vào \texttt{build\_phase()} (Hình~\ref{fig:l2sw_stage1_pic1}):
 
 \begin{figure}[htbp]
 \centering
@@ -63,17 +168,17 @@ Tại $t = 0$, sau khi \texttt{run\_test()} được gọi, \texttt{UVM Factory}
 
 \begin{enumerate}
     \item \textbf{Tầng 1 -- \texttt{atvn\_test} $\rightarrow$ \texttt{l2sw\_test}}: Gắn thực thể gốc \texttt{uvm\_test\_top} vào \texttt{uvm\_root}, đọc tham số \texttt{+TEST\_NAME}, \texttt{+TEST\_SEED} để nạp \textit{seed} và khai báo các \textit{handle} cấu hình \texttt{clock/reset} dùng chung.
-    \item \textbf{Tầng 2 -- \texttt{l2sw\_top\_test}}: Đăng ký nhóm \textit{type override} trong \texttt{UVM Factory} cho hạ tầng CPU bus (\texttt{EUP}) dùng chung của chip \texttt{L2SW8G} (\texttt{l2sw\_eup\_cfg}, \texttt{eup\_mpc8323\_driver} và \texttt{atvn\_reg\_\allowbreak single\_access\_seq}).
-    \item \textbf{Tầng 3 -- \texttt{l2sw\_base\_test\#(...)}}: Đóng vai trò lớp khuôn mẫu tham số hóa, ánh xạ các tham số kiểu vào \texttt{UVM Factory} cho nhóm cấu hình hệ thống (\texttt{allcfg}), mô hình thanh ghi (\texttt{RGM}) và cấu hình lưu lượng Ethernet (\texttt{EVIP}).
-    \item \textbf{Tầng 4 -- \texttt{l2sw\_x8ports\_test}}: Chuyên biệt hóa lớp khuôn mẫu bằng bộ cấu hình của kịch bản 8 cổng cùng \textit{sequence} phát gói \texttt{eth\_vip\_l2\_\allowbreak eth\_base\_seq}, đồng thời thiết lập các cờ điều khiển cơ bản của testcase.
+    \item \textbf{Tầng 2 -- \texttt{l2sw\_top\_test}}: Đăng ký nhóm \textit{type override} trong \texttt{UVM Factory} cho hạ tầng CPU bus \texttt{EUP} (\textit{Embedded Microprocessor}) dùng chung của chip \texttt{L2SW8G} (\texttt{l2sw\_eup\_cfg}, \texttt{eup\_mpc8323\_driver} và \texttt{atvn\_reg\_\allowbreak single\_access\_seq}).
+    \item \textbf{Tầng 3 -- \texttt{l2sw\_base\_test\#(...)}}: Đóng vai trò lớp tham số hóa, ánh xạ các tham số kiểu vào \texttt{UVM Factory} cho nhóm cấu hình hệ thống (\texttt{allcfg}), \textit{register model} (\texttt{RGM}) và cấu hình lưu lượng Ethernet (\texttt{EVIP}).
+    \item \textbf{Tầng 4 -- \texttt{l2sw\_x8ports\_test}}: Chuyên biệt hóa lớp tham số hóa bằng bộ cấu hình của kịch bản 8 port cùng \textit{sequence} phát gói \texttt{eth\_vip\_l2\_\allowbreak eth\_base\_seq}, đồng thời thiết lập các cờ điều khiển cơ bản của testcase.
 \end{enumerate}
 
-Khép lại Giai đoạn 1 (Hình~\ref{fig:mini_s1_factory}), chỉ đối tượng gốc \texttt{uvm\_test\_top} và bảng \textit{type override} trong \texttt{UVM Factory} đã sẵn sàng. Toàn bộ thành phần môi trường (\texttt{env}), mô hình thanh ghi (\texttt{model}), các đối tượng cấu hình (\texttt{*\_cfg}) và \textit{sequence} (\texttt{seq}) vẫn chưa được cấp phát (\texttt{null}) và chờ pha \texttt{build\_phase()} ở Giai đoạn 2.
+Khép lại Giai đoạn 1 (Hình~\ref{fig:mini_s1_factory}), chỉ đối tượng gốc \texttt{uvm\_test\_top} và bảng \textit{type override} trong \texttt{UVM Factory} đã sẵn sàng. Toàn bộ thành phần môi trường (\texttt{env}), \textit{register model} (\texttt{model}), các đối tượng cấu hình (\texttt{*\_cfg}) và \textit{sequence} (\texttt{seq}) vẫn chưa được cấp phát (\texttt{null}) và chờ pha \texttt{build\_phase()} ở Giai đoạn 2.
 
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=0.90\textwidth]{Input_picture/MINI_3_S1_FACTORY_CHAIN.png}
-\caption{Chuỗi kế thừa hàm tạo 4 tầng \texttt{new()} tại Giai đoạn 1 và tập 13 \textit{type override} trong \texttt{UVM Factory} sẵn sàng trước \texttt{build\_phase()}.}
+\caption{Chuỗi kế thừa \textit{constructor} 4 tầng \texttt{new()} tại Giai đoạn 1 và tập 13 \textit{type override} trong \texttt{UVM Factory} sẵn sàng trước \texttt{build\_phase()}.}
 \label{fig:mini_s1_factory}
 \end{figure}
 \FloatBarrier
@@ -83,7 +188,7 @@ Khép lại Giai đoạn 1 (Hình~\ref{fig:mini_s1_factory}), chỉ đối tư�
 % =========================================================================
 \section{Stage 2: Configuration Randomization and Top-Down Component Tree (\texttt{build\_phase})}\label{sec:stage2}
 
-Sau khi Giai đoạn 1 hoàn tất chuỗi hàm tạo \texttt{new()} của \texttt{uvm\_test\_top} và nạp đủ 13 luật \textit{type override} vào \texttt{UVM Factory}, toàn bộ \textit{handle} con (\texttt{env}, \texttt{model}, \texttt{*\_cfg}) vẫn đang bằng \texttt{null}. Bước sang Giai đoạn 2 tại $t = 0$, pha \texttt{build\_phase()} thực thi theo chiều \textit{Top-Down} để \textit{randomize} toàn bộ hệ thống \textit{config} (chuỗi \textit{config} bốn bước, \texttt{rgm\_glb} và \textit{config} \texttt{clock/reset}), dựng mô hình thanh ghi \texttt{RGM} (\texttt{model}) và cấp phát các thành phần UVM bên trong \texttt{env : l2sw\_top\_env} (Hình~\ref{fig:l2sw_stage2_pic2}).
+Sau khi Giai đoạn 1 hoàn tất chuỗi \textit{constructor} \texttt{new()} của \texttt{uvm\_test\_top} và nạp đủ 13 luật \textit{type override} vào \texttt{UVM Factory}, toàn bộ \textit{handle} con (\texttt{env}, \texttt{model}, \texttt{*\_cfg}) vẫn đang bằng \texttt{null}. Bước sang Giai đoạn 2 tại $t = 0$, pha \texttt{build\_phase()} thực thi theo chiều \textit{Top-Down} để \textit{randomize} toàn bộ hệ thống \textit{config} (chuỗi \textit{config} bốn bước, \texttt{rgm\_glb} và \textit{config} \texttt{clock/reset}), dựng \textit{register model} \texttt{RGM} (\texttt{model}) và cấp phát các thành phần UVM bên trong \texttt{env : l2sw\_top\_env} (Hình~\ref{fig:l2sw_stage2_pic2}).
 
 \begin{figure}[htbp]
 \centering
@@ -110,8 +215,8 @@ Sau khi Giai đoạn 1 hoàn tất chuỗi hàm tạo \texttt{new()} của \text
 \textbf{Chuỗi \textit{config} bốn bước (\texttt{create\_configs()} $\rightarrow$ \texttt{set\_configs()})}: Bốn lớp \textit{config} được tạo qua \texttt{UVM Factory} và \textit{randomize} nối tiếp theo đúng thứ tự phụ thuộc \textit{handle}. Hình~\ref{fig:mini_cfg_4step_x8ports} minh họa các tham số cốt lõi và giá trị cụ thể trên kịch bản chuẩn \texttt{l2sw\_x8ports\_test} (\texttt{seed = 1}):
 
 \begin{enumerate}
-    \item \textbf{\texttt{evip\_glb\_cfg} (Tô-pô và chế độ hoạt động)}: Chốt kích thước toàn cục cho các bước sau gồm số port, flow, user (\texttt{num\_ports = num\_flows = num\_users = 8}), số mục EFP/FID (\texttt{num\_efps = num\_fids = 36}) và bật cả hai tầng lưu lượng L1/L2 (\texttt{UVM\_ACTIVE}).
-    \item \textbf{\texttt{evip\_pkt\_cfg} (Hồ sơ khung Ethernet)}: Quy định cấu trúc gói tin gồm cặp địa chỉ \texttt{MAC\_DA = aaaa\_dddd\_000i}, \texttt{MAC\_SA = aaaa\_cccc\_000i}, \texttt{EtherType = 0x0600}, không thẻ VLAN (\texttt{stag\_en = ctag\_en = 0}), bật kiểm tra CRC và gắn mã gói (\texttt{fcs\_en = 1}, \texttt{l2\_pkt\_id\_en = 1}); đồng thời nhận plusarg \texttt{+LEN\_MODE=LEN\_INC}, \texttt{+LEN\_MIN=64}, \texttt{+LEN\_MAX=500} để sinh chuỗi chiều dài tăng dần (\texttt{65~B}, \texttt{66~B}).
+    \item \textbf{\texttt{evip\_glb\_cfg} (\textit{Topology} và chế độ hoạt động)}: Chốt kích thước toàn cục cho các bước sau gồm số port, flow, user (\texttt{num\_ports = num\_flows = num\_users = 8}), số mục \texttt{EFP}/\texttt{FID} (\texttt{num\_efps = num\_fids = 36}) và bật cả hai tầng lưu lượng L1/L2 (\texttt{UVM\_ACTIVE}).
+    \item \textbf{\texttt{evip\_pkt\_cfg} (Hồ sơ khung Ethernet)}: Quy định cấu trúc gói tin gồm cặp địa chỉ MAC đích/nguồn (\texttt{MAC\_DA = aaaa\_dddd\_000i}, \texttt{MAC\_SA = aaaa\_cccc\_000i}), \texttt{EtherType = 0x0600}, tắt chèn thẻ \texttt{VLAN} (\texttt{stag\_en = ctag\_en = 0}), bật gắn mã kiểm lỗi \texttt{FCS} (\texttt{fcs\_en = 1}) cùng mã định danh gói 16-bit (\texttt{l2\_pkt\_id\_en = 1}); đồng thời nhận plusarg \texttt{+LEN\_MODE=LEN\_INC}, \texttt{+LEN\_MIN=64}, \texttt{+LEN\_MAX=500} để sinh chuỗi chiều dài tăng dần (\texttt{65~B}, \texttt{66~B}).
     \item \textbf{\texttt{evip\_trf\_cfg} (Điều phối lưu lượng và băng thông ngõ vào)}: Bật đồng thời cả 8 port, 8 flow và 8 user (\texttt{port\_eni[0..7] = flow\_en[0..7] = user\_en[0..7] = 1}), ánh xạ 1--1 từ user sang port ngõ vào (\texttt{user\_map2\_flow[i] = flow\_map2\_porti[i] = i}), thiết lập băng thông (\texttt{port\_ratei = 1~Gbps}, \texttt{flow\_rate = 800~Mbps}) và nhận plusarg \texttt{+NUM\_TX\_PKTS=2} (ghi đè mặc định 10, tổng 16 gói).
     \item \textbf{\texttt{allcfg} (Ngữ cảnh định tuyến hợp nhất cho DUT và \texttt{scb})}: Gói ba \textit{handle} \texttt{evip\_*\_cfg} phía trên và xây dựng bản đồ chuyển tiếp vòng 8 cổng: \texttt{flow\_map2\_\allowbreak iefp[i] = i}, \texttt{flow\_map2\_\allowbreak oefp[i] = (i+1)\%8}, \texttt{efp\_map2\_\allowbreak fid[i] = i} và ánh xạ sang cổng ảo \texttt{efp\_map2\_\allowbreak vport[i] = i + 8} (\texttt{PORT\_OFFSET = 8} $\Rightarrow$ \texttt{vport 8..15}, hàng đợi TM \texttt{Q64..120}).
 \end{enumerate}
@@ -129,22 +234,143 @@ Sau khi Giai đoạn 1 hoàn tất chuỗi hàm tạo \texttt{new()} của \text
 \begin{itemize}
     \item \textbf{Tách quyền giữa \texttt{evip\_*\_cfg} và \texttt{allcfg}}: Bộ \texttt{evip\_*\_cfg} chỉ chi phối việc sinh và phát gói ngõ vào trên \texttt{evip}, trong khi toàn bộ định tuyến cổng ra của DUT (bảng \texttt{MAC}/\texttt{LAGGRP}) lẫn kỳ vọng của \texttt{scb} phụ thuộc duy nhất vào \texttt{allcfg} (\texttt{flow\_map2\_oefp}, \texttt{efp\_map2\_vport}). Đây là cơ sở để tạo testcase mới (như \texttt{l2sw\_x4ports\_test} ở Chương~\ref{ch:l2sw_x4ports}) mà không cần sửa kiến trúc \texttt{env} hay RTL.
     \item \textbf{Thứ tự bắt buộc \texttt{create\_configs()} $\rightarrow$ \texttt{set\_configs()} $\rightarrow$ \texttt{super.build\_phase()}}: Toàn bộ \texttt{allcfg} và \texttt{evip\_*\_cfg} phải được đẩy lên \texttt{uvm\_config\_db} trước khi gọi \texttt{super.build\_phase()}, vì \texttt{l2sw\_top\_env} đọc \texttt{allcfg} ngay khi khởi tạo để quyết định cấp phát \texttt{evip} và \texttt{scb}.
-    \item \textbf{Hạ tầng \texttt{clock/reset} và nhánh \texttt{RGM} (\texttt{rgm\_glb} $\rightarrow$ \texttt{model.build()})}: \texttt{super.build\_phase()} tạo \textit{config} cho ba nguồn \texttt{clock} ($25/50/125\text{ MHz}$) cùng \texttt{reset}; khởi tạo \texttt{env}; \textit{randomize} \texttt{rgm\_glb} và gọi \texttt{model.build()} để dựng 5/7 khối thanh ghi hoạt động (\texttt{glbl}, \texttt{gmac}, \texttt{ethmon}, \texttt{lkup}, \texttt{buff}; giữ \texttt{edit}, \texttt{ethgen} ở \texttt{UVM\_PASSIVE}) trong không gian 67.828 CSR cùng \texttt{default\_map}. Cuối bước này, \texttt{allcfg} và \texttt{model} được liên kết \textit{handle} hai chiều để các khối CSR truy xuất bảng định tuyến ở Giai đoạn 4.
+    \item \textbf{Chuẩn bị \textit{config} \texttt{clock/reset} và \texttt{rgm\_glb}}: Trong \texttt{super.build\_phase()}, \texttt{uvm\_test\_top} tạo \textit{config} cho ba nguồn \texttt{clock} ($25/50/125\text{ MHz}$) cùng \texttt{reset} và \textit{randomize} \texttt{rgm\_glb} để chọn chế độ hoạt động cho từng khối thanh ghi trước khi dựng cây thành phần bên trong \texttt{testtop}; sau khi \texttt{model} được dựng, \texttt{allcfg} và \texttt{model} được liên kết \textit{handle} hai chiều để các khối \texttt{CSR} (\textit{Control \& Status Register}) truy xuất bảng định tuyến ở Giai đoạn 4.
 \end{itemize}
 
 % -------------------------------------------------------------------------
-\subsection{Top-Down Component Tree Construction in \texttt{l2sw\_top\_env}}\label{subsec:stage2_env_tree}
+\needspace{6\baselineskip}
+\subsection{Top-Down Component Tree Construction in \texttt{testtop}}\label{subsec:stage2_env_tree}
 
-Từ \texttt{env : l2sw\_top\_env}, \texttt{build\_phase()} đệ quy từ trên xuống để cấp phát bốn nhánh thành phần chính:
+Dựa trên nền tảng phần cứng tĩnh của \texttt{testtop} (Giai đoạn 0) và bộ \textit{config} đã chốt ở Mục~\ref{subsec:stage2_cfg_rgm}, pha \texttt{build\_phase()} thực thi đệ quy theo chiều \textit{Top-Down} từ đối tượng gốc \texttt{uvm\_test\_top} để dựng toàn bộ cây thành phần UVM gồm hai nhánh song song là \textit{register model} \texttt{model} (\texttt{RGM}) và môi trường \texttt{env : l2sw\_top\_env} với bốn phân hệ chức năng cốt lõi (Hình~\ref{fig:mini_env_build_tree}). Ở giai đoạn này, từng khối lớn và toàn bộ các khối con bên trong được cấp phát đúng theo vai trò riêng biệt:
+
+\begin{figure}[htb]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_0C_ENV_BUILD_TREE.png}
+\caption{Cây thành phần được tạo theo chiều \textit{Top-Down} bên trong \texttt{testtop} (\texttt{uvm\_test\_top}) tại \texttt{build\_phase()}: nhánh \texttt{model} (\texttt{RGM}) cùng bốn phân hệ \texttt{clock/reset}, \texttt{eup\_agent}, \texttt{scoreboard} và \texttt{evip} trong \texttt{env : l2sw\_top\_env} kèm vai trò từng khối con.}
+\label{fig:mini_env_build_tree}
+\end{figure}
+\FloatBarrier
+
+\needspace{10\baselineskip}
+\paragraph{1. Nhánh \textit{register model} \texttt{model : l2sw\_x8ports\_rgm\_cfg} (\texttt{RGM}).}
+Được dựng trực tiếp dưới \texttt{uvm\_test\_top} qua \texttt{model.build()} theo cờ chọn trong \texttt{rgm\_glb}, tạo \textit{address map} \texttt{default\_map} trong không gian $67.828$ CSR gồm 7 phân khối thanh ghi (5 khối hoạt động, 2 khối thụ động) ánh xạ tương ứng tới các khối phần cứng DUT như Hình~\ref{fig:mini_rgm_func}:
+
+\begin{figure}[htb]
+\centering
+\includegraphics[width=0.92\textwidth]{Input_picture/MINI_3_2A_RGM_FUNC.png}
+\caption{Sơ đồ khối chức năng của nhánh \textit{register model} \texttt{model : l2sw\_x8ports\_rgm\_cfg} (\texttt{RGM}): 5 khối CSR hoạt động (\texttt{glbl}, \texttt{gmac}, \texttt{ethmon}, \texttt{lkup}, \texttt{buff}), 2 khối thụ động (\texttt{edit}, \texttt{ethgen}) và các khối đích \textit{control plane} cấp phát tại \texttt{build\_phase()} (chưa đấu nối TLM/bus ở Giai đoạn 2).}
+\label{fig:mini_rgm_func}
+\end{figure}
+\FloatBarrier
 
 \begin{itemize}
-    \item \textbf{Hạ tầng \texttt{clock/reset} (\texttt{l2sw\_env})}: Cấp phát \texttt{rst\_gen} và ba bộ sinh \texttt{clock} (\texttt{ETH\_125M\_\allowbreak REFCLK\_gen}, \texttt{CPU\_CLK\_gen}, \texttt{TCXO\_25M\_\allowbreak SYSCLK\_gen}).
-    \item \textbf{Khối CPU bus (\texttt{eup : eup\_agent})}: Cấp phát \texttt{sequencer}, \texttt{eup\_mpc8323\_driver} (lấy \texttt{eup\_vif} ngay ở \texttt{build\_phase}), \texttt{monitor} và nền \texttt{ehost}.
-    \item \textbf{Khối đối chiếu (\texttt{scb : l2sw\_scb})}: Cấp phát 11 phân khối mô hình tham chiếu và so sánh (gồm các bộ hàng đợi \texttt{swf\_qm\_sb[0..7]} và \texttt{end\_sb}, chi tiết ở Mục~\ref{sec:zoom_scb}).
-    \item \textbf{Khối giao tiếp Ethernet 8 cổng (\texttt{evip : eth\_vip\_env})}: Cấu hình chế độ PHY (\texttt{PHY\_GX\_KI} / \texttt{1000BASE-X} / \texttt{1000M}) cho 8 port và dựng \texttt{l2\_env} gồm \texttt{m\_scheduler}, \texttt{m\_sequencer[0..7]} cùng 8 \texttt{m\_agent[0..7]} (\texttt{l2tol1\_seq}, \texttt{m\_clkgen}, \texttt{m\_driver}, \texttt{m\_monitor}).
+    \item \textbf{\texttt{glbl} (\textit{Global}, \texttt{UVM\_ACTIVE})}: Quản lý nhóm thanh ghi cấu hình và trạng thái toàn cục của chip.
+    \item \textbf{\texttt{gmac} (\texttt{UVM\_ACTIVE})}: Quản lý các thanh ghi điều khiển khối GMAC (\texttt{u\_port}) gồm bật/tắt TX, RX và tự chèn \texttt{FCS} cho cả 8 port Ethernet.
+    \item \textbf{\texttt{ethmon} (\textit{Ethernet Monitor}, \texttt{UVM\_ACTIVE})}: Quản lý hệ thống thanh ghi bộ đếm giám sát thống kê lưu lượng thu/phát trên từng port.
+    \item \textbf{\texttt{lkup} (\texttt{UVM\_ACTIVE})}: Mô hình hóa thanh ghi nạp các bảng tra cứu định tuyến cho khối \texttt{u\_plut}, gồm bảng MAC trên bộ nhớ \texttt{DDR}, bảng \texttt{EFP}, \texttt{FEFP} (\textit{Flow EFP}), \texttt{GID} (\textit{Group ID} -- định danh nhóm Multicast) và \texttt{HDL2} (\textit{Header Default L2}).
+    \item \textbf{\texttt{buff} (\textit{Buffer}, \texttt{UVM\_ACTIVE})}: Quản lý thanh ghi cấu hình khối TM/\texttt{u\_pbuf}, bao gồm 31 thanh ghi rộng ($46\text{--}256\text{ bit}$) và bảng ánh xạ cổng ra \texttt{LAGGRP\_PEN}.
+    \item \textbf{\texttt{edit} và \texttt{ethgen} (\textit{Ethernet Generator}, \texttt{UVM\_PASSIVE})}: Nhánh \texttt{edit} (điều khiển \textit{Packet Editor} \texttt{u\_pedi}) và \texttt{ethgen} (bộ phát gói tự kiểm nội bộ trong DUT) được giữ ở trạng thái thụ động trên \texttt{l2sw\_x8ports\_test} do không chỉnh sửa header/VLAN (\texttt{edit\_bypass\_en = 1}) và không dùng bộ phát nội bộ.
 \end{itemize}
 
-Khép lại Giai đoạn 2, toàn bộ thành phần UVM trong \texttt{env}, hệ thống \textit{config} và 5 khối \texttt{RGM} đã được cấp phát đầy đủ, nhưng các cổng TLM chưa được đấu nối và các \textit{sequence} (\texttt{dut\_cfg\_seq}, \texttt{test\_seq[0..7]}) vẫn đang ở trạng thái \texttt{null}.
+\needspace{10\baselineskip}
+\paragraph{2. Phân hệ hạ tầng \texttt{clock/reset} (thuộc lớp cha \texttt{l2sw\_env}).}
+Trong \texttt{env}, lớp cha \texttt{l2sw\_env} cấp phát bốn thành phần phát tín hiệu phần cứng nền, nhận tham số từ \texttt{m\_rst\_cfg} và \texttt{*\_clk\_cfg} rồi cấp xuống các miền phần cứng tương ứng trong DUT (Hình~\ref{fig:mini_clkrst_func}):
+
+\begin{figure}[htb]
+\centering
+\includegraphics[width=0.92\textwidth]{Input_picture/MINI_3_2B_CLKRST_FUNC.png}
+\caption{Sơ đồ khối chức năng phân hệ hạ tầng \texttt{clock/reset} trong \texttt{l2sw\_env}: cấu hình đầu vào, bốn bộ phát \texttt{rst\_gen} và \texttt{3$\times$ clock\_gen} được cấp phát tại \texttt{build\_phase()} cùng miền \texttt{vif}/phần cứng đích trên DUT (chưa đấu nối ở Giai đoạn 2).}
+\label{fig:mini_clkrst_func}
+\end{figure}
+\FloatBarrier
+
+\begin{itemize}
+    \item \textbf{\texttt{rst\_gen} (\texttt{reset\_gen})}: Tạo xung \texttt{reset} mức thấp \texttt{RST\_N} đầu mô phỏng và giữ thời gian ổn định trước khi bước vào pha cấu hình.
+    \item \textbf{\texttt{ETH\_125M\_\allowbreak REFCLK\_gen} (\texttt{clock\_gen})}: Sinh miền \texttt{clock} $125\text{ MHz}$ cấp cho khối truyền nhận Ethernet của DUT.
+    \item \textbf{\texttt{CPU\_CLK\_gen} (\texttt{clock\_gen})}: Sinh miền \texttt{clock} $50\text{ MHz}$ cấp cho \textit{CPU bridge} \texttt{ip1020} và giao dịch bus \texttt{EUP}.
+    \item \textbf{\texttt{TCXO\_25M\_\allowbreak SYSCLK\_gen} (\texttt{clock\_gen})}: Sinh miền \texttt{clock} hệ thống $25\text{ MHz}$ cấp cho khối \texttt{clk\_wiz\_0} của DUT.
+\end{itemize}
+
+\needspace{10\baselineskip}
+\paragraph{3. Phân hệ CPU bus \texttt{eup : eup\_agent} (\textit{Control Plane}).}
+Đảm nhiệm toàn bộ giao tiếp ghi/đọc thanh ghi giữa testbench và \textit{CPU bridge} \texttt{ip1020}, tổ chức luồng điều phối--lái bus--quan sát thụ động qua 4 thành phần con (Hình~\ref{fig:mini_eup_func}):
+
+\begin{figure}[htb]
+\centering
+\includegraphics[width=0.92\textwidth]{Input_picture/MINI_3_2C_EUP_FUNC.png}
+\caption{Sơ đồ khối chức năng phân hệ CPU bus \texttt{eup : eup\_agent}: bốn khối con cấp phát trong \texttt{build\_phase()} gồm \texttt{ehost}, \texttt{sequencer}, \texttt{eup\_mpc8323\_driver} (lấy sẵn \texttt{eup\_vif}, tách $2\times 16\text{ bit}$) và \texttt{monitor} cùng đích phần cứng \texttt{ip1020} (chưa đấu nối TLM ở Giai đoạn 2).}
+\label{fig:mini_eup_func}
+\end{figure}
+\FloatBarrier
+
+\begin{itemize}
+    \item \textbf{\texttt{sequencer} (\texttt{eup\_sequencer})}: Tiếp nhận và phân phối các giao dịch \texttt{eup\_transfer} từ \texttt{RGM adapter} hoặc \texttt{ehost} xuống \texttt{driver}.
+    \item \textbf{\texttt{driver} (\texttt{eup\_mpc8323\_driver})}: Được \texttt{UVM Factory} override từ Giai đoạn 1 và lấy ngay \texttt{eup\_vif} tại \texttt{build\_phase}; chuyển đổi mỗi lệnh 32-bit thành hai chu kỳ bus 16-bit \textit{Big-Endian} (nửa 16-bit trọng số cao trước) MPC8323 lái vào DUT.
+    \item \textbf{\texttt{monitor} (\texttt{eup\_monitor})}: Quan sát thụ động các giao dịch đọc/ghi trên \texttt{eup\_if} để phục vụ kiểm tra và gỡ lỗi bus CPU.
+    \item \textbf{\texttt{ehost} (\texttt{eup\_ehost\_seq})}: Thành phần nền cung cấp dịch vụ truy xuất trực tiếp \texttt{WR32/\allowbreak RD32/\allowbreak WR16/\allowbreak RD16} (đồng bộ bằng \texttt{semaphore}), phục vụ \textit{User Frontdoor} (cơ chế truy xuất thanh ghi tùy biến cho thanh ghi rộng $> 32\text{ bit}$) và các lệnh ghi trực tiếp bỏ qua \texttt{mirror}.
+\end{itemize}
+
+\needspace{10\baselineskip}
+\paragraph{4. Phân hệ \texttt{scoreboard} \texttt{scb : l2sw\_scb} (11 phân khối + 8 \textit{queue manager}).}
+Được cấp phát khi \texttt{allcfg} kích hoạt đồng thời \texttt{is\_evip\_active} và \texttt{is\_l2\_traffic\_active} ở \texttt{UVM\_ACTIVE}, vận hành song song hai nhánh \textit{Expected}/\textit{Actual} hội tụ về \texttt{end\_sb} như Hình~\ref{fig:mini_scb_func} (chi tiết luồng kiểm chứng tại Mục~\ref{subsec:stage5_rx_flow}):
+
+\begin{figure}[htb]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_2D_SCB_FUNC.png}
+\caption{Sơ đồ khối chức năng phân hệ \texttt{scoreboard} \texttt{scb : l2sw\_scb}: 11 phân khối chức năng được cấp phát tại \texttt{build\_phase()} gồm nhóm \textit{Expected Path} (8 khối), nhóm \textit{Actual Path} (2 khối) và khối so khớp \texttt{end\_sb} (64 FIFO, chưa nối TLM FIFO ở Giai đoạn 2).}
+\label{fig:mini_scb_func}
+\end{figure}
+\FloatBarrier
+
+\begin{itemize}
+    \item \textbf{Nhóm \textit{Expected Path} (8 phân khối \textit{reference model})}:
+    \begin{itemize}
+        \item \texttt{drv\_if\_sb}: Nhận bản sao gói TX từ \texttt{EVIP} (\texttt{L1} $\rightarrow$ \texttt{L2}), giải gói \texttt{VLAN}, \texttt{l2\_pkt\_id}, \texttt{FCS} và khởi tạo chuỗi truy vết.
+        \item \texttt{mac\_sb}: Tầng chuyển tiếp đầu vào, dự phòng điểm kiểm tra lỗi Rx MAC.
+        \item \texttt{clas\_ig\_sb}: Đóng gói khung L2 thành đối tượng \texttt{l2sw\_sb\_\allowbreak transaction} thống nhất cho toàn \textit{pipeline}.
+        \item \texttt{lkup\_sb}: Nạp \texttt{user\_info}/\texttt{flow\_info} từ \texttt{allcfg} và áp dụng bộ lọc chấp nhận VLAN/EFP đầu vào.
+        \item \texttt{cle\_ig\_sb}: Loại bỏ khung điều khiển không hợp lệ gồm \textbf{L2CP} (\textit{Layer 2 Control Protocol}), \textbf{ARP} (\textit{Address Resolution Protocol}) và \texttt{SLOW\_PROT} (giao thức điều khiển chậm IEEE 802.3), đồng thời đổi làn Unicast từ cổng vào \texttt{ipid} sang cổng ra \texttt{opid}.
+        \item \texttt{swf\_sb} cùng 8 \textit{queue manager} \texttt{swf\_qm\_sb[0..7]}: Xử lý nhân bản Multicast/\texttt{EVC} (\textit{Ethernet Virtual Connection}) kèm luật \textit{Split-Horizon} (không phát ngược về cổng nguồn) và lập lịch 8 hàng đợi \texttt{CoS} (\textit{Class of Service}, \texttt{0..7}) theo \textit{strict priority} (xả mức ưu tiên cao trước mức thấp) trên từng port ra.
+        \item \texttt{edit\_sb}: Mô hình hóa chỉnh sửa \texttt{QoS}/VLAN (chạy bypass khi \texttt{edit = PASSIVE}), đồng thời tự đệm gói $< 64\text{ B}$ và tính lại \texttt{CRC-32}.
+        \item \texttt{cle\_eg\_sb}: Kiểm tra hậu lọc ngõ ra trước khi chuyển giao dịch kỳ vọng sang \texttt{end\_sb}.
+    \end{itemize}
+    \needspace{4\baselineskip}
+    \item \textbf{Nhóm \textit{Actual Path} (2 phân khối thu gói thực tế từ DUT)}:
+    \begin{itemize}
+        \item \texttt{mon\_if\_sb}: Tiếp nhận gói RX thực tế từ \texttt{m\_monitor}, lọc lỗi L1/\texttt{FCS} và giải gói về khung L2 kèm \texttt{l2\_pkt\_id}.
+        \item \texttt{cle\_dut\_eg\_sb}: Bọc gói thực tế vào \texttt{l2sw\_sb\_\allowbreak transaction} và lọc khung điều khiển ngõ ra trước khi đưa vào \texttt{end\_sb}.
+    \end{itemize}
+    \item \textbf{Khối so sánh cuối \texttt{end\_sb}}: Chứa ma trận 64 FIFO \texttt{scb\_u\_fifo} ($8\text{ user} \times 8\text{ port}$) theo cơ chế \textit{anti-HOL blocking} (\textit{Head-of-Line} -- tránh một luồng kẹt làm nghẽn các luồng khác), định danh luồng theo cặp \texttt{(MAC\_DA, MAC\_SA)}, tự tái đồng bộ khi rớt gói và so khớp byte-by-byte giữa hai nhánh.
+\end{itemize}
+
+\needspace{10\baselineskip}
+\paragraph{5. Phân hệ Ethernet VIP 8 port \texttt{evip : eth\_vip\_env} (\textit{Data Plane}).}
+Trước khi khởi tạo \texttt{evip}, \texttt{l2sw\_top\_env} nạp cấu hình lớp vật lý \texttt{PHY} (\textit{Physical Layer}: chế độ \texttt{PHY\_GX\_KI} song song \texttt{8b+K} ở biên \texttt{PCS}, chuẩn \texttt{1000BASE-X} tốc độ \texttt{1000M}) cho cả 8 port qua \texttt{uvm\_config\_db}. Bên trong \texttt{evip}, khối \texttt{l2\_env : eth\_vip\_l2\_env} dựng hai tầng thành phần rõ biệt với luồng phát/thu song công và nhánh \textit{TX tap} như Hình~\ref{fig:mini_evip_func}:
+
+\begin{figure}[htb]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_2E_EVIP_FUNC.png}
+\caption{Sơ đồ khối chức năng phân hệ Ethernet VIP \texttt{evip : eth\_vip\_env}: tầng L2 (\texttt{m\_scheduler}, \texttt{m\_sequencer[0..7]}, \texttt{m\_client}) và mảng 8 \texttt{agent} tầng L1 (\texttt{m\_clkgen}, các khối con trong \texttt{m\_driver} và \texttt{m\_monitor}) được cấp phát tại \texttt{build\_phase()} (chưa nối cổng TLM ở Giai đoạn 2).}
+\label{fig:mini_evip_func}
+\end{figure}
+\FloatBarrier
+\begin{itemize}
+    \item \textbf{Các khối tầng L2 (dùng chung trong \texttt{l2\_env})}:
+    \begin{itemize}
+        \item \texttt{m\_scheduler} (\texttt{eth\_vip\_l2\_scheduler}): \textit{Token bucket scheduler} 3 bậc (\texttt{User}--\texttt{Flow}--\texttt{Port}, điều tiết băng thông bằng tích lũy \textit{credit} theo byte) cấp quyền phát cho \texttt{test\_seq[0..7]}; lấy sẵn \texttt{evip.misc\_vif} ngay tại \texttt{build\_phase}.
+        \item \texttt{m\_sequencer[0..7]}: Mảng 8 \texttt{sequencer} tầng L2 tiếp nhận gói \texttt{eth\_vip\_l2\_\allowbreak generic\_pkt} từ 8 \texttt{test\_seq[0..7]} chạy song song.
+        \item \texttt{m\_client}: Khối mở rộng luồng giao thức cấp cao, bị tắt (\texttt{OFF}) trong \texttt{l2sw\_x8ports\_test}.
+    \end{itemize}
+    \item \textbf{Mảng 8 \texttt{agent} tầng L1 (\texttt{m\_agent[0..7] : eth\_vip\_l1\_agent}, gán \texttt{port\_id} từ \texttt{phy\_vif[i]} tại \texttt{build\_phase})}:
+    \begin{itemize}
+        \item \texttt{m\_sequencer} (L1): Gắn \texttt{default\_sequence} \texttt{l2tol1\_seq[i]} để chuyển đổi gói L2 thành giao dịch vật lý L1 gồm tự đệm \texttt{PAD} khi khung $< 64\text{ B}$, gắn Preamble/SFD và \texttt{IPG}.
+        \item \texttt{m\_clkgen}: Sinh \texttt{clock} nội bộ đồng pha cho từng port (\texttt{TXCLK\_MDI} $1.250\text{ MHz}$ chia 10 sang \texttt{TXCLK\_125M} $125\text{ MHz}$).
+        \item \texttt{m\_driver} (nhánh phát \texttt{PHY\_GX\_KI}): Gồm các khối con \texttt{m\_gmii} (\textbf{GMII} -- \textit{Gigabit Media Independent Interface}), \texttt{m\_mac\_rate\_adapt} và \texttt{m\_pcs\_gx} lái gói TX vào DUT, kèm nhánh \textit{TX tap} \texttt{m\_gmii.mon} (trích bản sao gói TX ngay phía phát) gửi sang \texttt{scoreboard}.
+        \item \texttt{m\_monitor} (nhánh thu thụ động): Thu gói RX từ DUT qua \texttt{m\_pcs\_gx}, \texttt{m\_mac\_rate\_adapt} và \texttt{m\_gmii} (thụ động), kiểm tra độ dài/\texttt{IPG}/\texttt{CRC-32} rồi chuyển sang nhánh thực tế của \texttt{scoreboard}.
+    \end{itemize}
+\end{itemize}
+
+Khép lại Giai đoạn 2, toàn bộ cây thành phần UVM trong \texttt{testtop} (\texttt{model} cùng bốn phân hệ lớn và các khối con bên trong \texttt{env}) đã được cấp phát đầy đủ theo cấu hình, nhưng các cổng \texttt{TLM} giữa chúng vẫn chưa được đấu nối và các \texttt{sequence} thực thi (\texttt{dut\_cfg\_seq}, \texttt{test\_seq[0..7]}) vẫn đang ở trạng thái \texttt{null}.
 \FloatBarrier
 
 % =========================================================================
@@ -152,480 +378,725 @@ Khép lại Giai đoạn 2, toàn bộ thành phần UVM trong \texttt{env}, h�
 % =========================================================================
 \section[Stage 3: TLM Wiring, RGM Binding and Elaboration (\texttt{connect\_phase})]{Stage 3: TLM Wiring, RGM Adapter Binding and Elaboration (\texttt{connect\_phase})}\label{sec:stage3}
 
-Giai đoạn 3 thực thi \texttt{connect\_phase()} và \texttt{end\_of\_\allowbreak elaboration\_phase()} theo chiều từ dưới lên (\textit{Bottom-Up}) tại $t = 0$ để nối dây TLM, liên kết \texttt{RGM $\leftrightarrow$ EUP}, hoàn thiện ma trận gắn \texttt{vif} và kiểm toán cấu trúc cây UVM (Hình~\ref{fig:l2sw_stage3_pic3}).
+Sau khi Giai đoạn 2 (\texttt{build\_phase}) tạo đầy đủ cây thành phần UVM bên trong \texttt{testtop} (\texttt{model} và bốn khối chức năng của \texttt{env}), các cổng \texttt{TLM} giữa các phân hệ vẫn chưa được nối dây và \texttt{RGM} chưa gắn với \texttt{eup\_agent}. Bước sang Giai đoạn 3 tại $t = 0$, UVM thực thi \texttt{connect\_phase()} và \texttt{end\_of\_\allowbreak elaboration\_phase()} theo chiều \textit{Bottom-Up} (từ thành phần lá lên gốc \texttt{uvm\_test\_top}) để bảo đảm các cổng \texttt{TLM} của khối con đã sẵn sàng trước khi khối cha nối dây, đồng thời gắn \texttt{RGM adapter}/\texttt{frontdoor}, định rõ các pha lấy \texttt{virtual interface} (\texttt{vif}) và kiểm tra toàn vẹn \textit{topology} trước khi chạy mô phỏng (Hình~\ref{fig:l2sw_stage3_pic3}).
 
-\begin{figure}[htbp]
+\begin{figure}[htb]
 \centering
 \includegraphics[width=0.95\textwidth]{Input_picture/PIC3.png}
-\caption{Kiến trúc Testbench L2SW tại Giai đoạn 3 (\texttt{connect\_phase} \& \texttt{end\_of\_elaboration\_phase}): Đấu nối TLM từ dưới lên, liên kết \texttt{reg2eup} cùng \texttt{User Frontdoor}, ma trận gắn \texttt{vif} và kiểm tra cấu trúc cây UVM độ sâu 3.}
+\caption{Kiến trúc Testbench L2SW tại Giai đoạn 3 (\texttt{connect\_phase} \& \texttt{end\_of\_elaboration\_phase}): Đấu nối \texttt{TLM} theo chiều \textit{Bottom-Up}, liên kết \texttt{reg2eup} cùng \texttt{User Frontdoor}, ma trận gắn \texttt{vif} và in \textit{topology} kiểm tra cấu trúc testbench.}
 \label{fig:l2sw_stage3_pic3}
 \end{figure}
+\FloatBarrier
 
 % -------------------------------------------------------------------------
 \subsection{Bottom-Up TLM Connections and RGM Adapter Binding}\label{subsec:stage3_tlm_rgm}
 
-Các liên kết TLM và bộ chuyển đổi thanh ghi được đấu nối theo 5 lớp từ lá lên gốc (Listing~\ref{lst:stage3_connect_phase}):
+Trong \texttt{connect\_phase()}, toàn bộ các đường liên kết \texttt{TLM}, truy xuất thanh ghi và cầu nối phần cứng qua \texttt{virtual interface} (\texttt{vif}) được hoàn thiện theo chiều \textit{Bottom-Up}, tạo thành bốn mặt phẳng kết nối chính: \textit{Control Plane} (\texttt{RGM} $\leftrightarrow$ \texttt{EUP}), \textit{Data Plane} (\texttt{EVIP L2} $\rightarrow$ \texttt{L1}), nhánh \textit{TX/RX tap} về khối \texttt{scoreboard} và cầu nối \texttt{vif} $\leftrightarrow$ \texttt{interface} $\leftrightarrow$ \texttt{DUT} (Hình~\ref{fig:mini_s3b_tlm_rgm}):
 
 \begin{enumerate}
-    \item \textbf{Hạ tầng (\texttt{reset\_gen}, \texttt{eup\_agent})}: \texttt{reset\_gen} lấy \texttt{m\_cfg} (\texttt{L2SW\_RESET\_cfg}); \texttt{eup\_agent} nối \texttt{driver.\allowbreak seq\_item\_port} $\leftrightarrow$ \texttt{sequencer.\allowbreak seq\_item\_export}.
-    \item \textbf{Nội bộ \texttt{evip} (\texttt{L1} $\rightarrow$ \texttt{L2})}: \texttt{eth\_vip\_l1\_agent} nối \texttt{m\_driver.\allowbreak m\_gmii.\allowbreak seq\_item\_port} $\leftrightarrow$ \texttt{m\_sequencer} và chuyển tiếp \texttt{m\_gmii.\allowbreak item\_\allowbreak collected\_\allowbreak port} lên cha; \texttt{eth\_vip\_l2\_env} nối 8 cầu \texttt{l2\_seq\_\allowbreak item\_port} $\leftrightarrow$ \texttt{m\_sequencer[0..7]} cho \texttt{l2tol1\_seq[0..7]}.
-    \item \textbf{Đường ống 11 phân khối \texttt{l2sw\_scb}}: Trên 8 làn ($i = 0..7$), nối \textit{Expected Path} (\texttt{drv\_if\_sb} $\rightarrow$ \texttt{mac\_sb} $\rightarrow$ \texttt{clas\_ig\_sb} $\rightarrow$ \texttt{lkup\_sb} $\rightarrow$ \texttt{cle\_ig\_sb} $\rightarrow$ \texttt{swf\_sb} [64 cổng \texttt{swf\_qm\_sb[0..7]} $\rightarrow$ \texttt{swf\_fifo}] $\rightarrow$ \texttt{edit\_sb} $\rightarrow$ \texttt{cle\_eg\_sb} $\rightarrow$ \texttt{end\_sb.\allowbreak from\_scb\_\allowbreak fifo[i]}) song song \textit{Actual Path} (\texttt{mon\_if\_sb} $\rightarrow$ \texttt{cle\_dut\_eg\_sb} $\rightarrow$ \texttt{end\_sb.\allowbreak from\_mon\_\allowbreak fifo[i]}).
-    \item \textbf{\texttt{EVIP} $\rightarrow$ \texttt{SCB} (\texttt{l2sw\_top\_env})}: Nối \texttt{m\_driver.\allowbreak item\_\allowbreak collected\_\allowbreak port} (trích mẫu TX từ \texttt{m\_gmii.mon}) vào \texttt{drv2scb\_fifo[i]} và \texttt{m\_monitor.\allowbreak item\_\allowbreak collected\_\allowbreak port} (khung RX từ DUT) vào \texttt{mon2scb\_fifo[i]}.
-    \item \textbf{\texttt{RGM} Adapter \& Frontdoor (\texttt{l2sw\_top\_test})}: Gắn \texttt{reg2eup} vào \texttt{model.default\_map} (\texttt{set\_sequencer}, \texttt{set\_auto\_predict(1)}), rồi gọi \texttt{set\_user\_\allowbreak frontdoor()} cài \texttt{af5top\_buff\_\allowbreak large\_size\_\allowbreak frontdoor} cho 31 CSR rộng \texttt{BUFF} ($46\text{--}256\text{ b}$); bỏ qua \texttt{edit\_fd} ($\le 128\text{ b}$, 4 mảng 64 b) do \texttt{edit} ở \texttt{UVM\_PASSIVE}.
+    \item \textbf{Khối hạ tầng (\texttt{reset\_gen}, \texttt{eup\_agent})}: \texttt{reset\_gen} lấy \textit{config} \texttt{L2SW\_RESET\_cfg}; bên trong \texttt{eup\_agent}, cổng \texttt{driver.seq\_item\_port} được nối với \texttt{sequencer.seq\_item\_export} để truyền giao dịch đọc/ghi bus CPU.
+    \item \textbf{Nội bộ \texttt{evip} (\texttt{L1} $\rightarrow$ \texttt{L2})}: Trong mỗi \texttt{m\_agent[0..7]}, \texttt{m\_driver} nối vào \texttt{m\_sequencer} L1 và chuyển tiếp các cổng \texttt{item\_collected\_port} lên cấp cha; lên tới \texttt{l2\_env}, 8 cầu chuyển đổi \texttt{l2tol1\_seq[0..7]} được nối với \texttt{m\_sequencer[0..7]} để dịch gói Ethernet L2 xuống luồng GMII/PCS ở tầng L1.
+    \item \textbf{Nội bộ 11 phân khối của khối \texttt{scoreboard} (\texttt{l2sw\_scb})}: Trên cả 8 port ($i = 0..7$), nối liền mạch nhánh \textit{Expected Path} (\texttt{drv\_if\_sb} $\rightarrow$ \texttt{mac\_sb} $\rightarrow$ \texttt{clas\_ig\_sb} $\rightarrow$ \texttt{lkup\_sb} $\rightarrow$ \texttt{cle\_ig\_sb} $\rightarrow$ \texttt{swf\_sb}/\texttt{swf\_qm\_sb} $\rightarrow$ \texttt{edit\_sb} $\rightarrow$ \texttt{cle\_eg\_sb} $\rightarrow$ \texttt{end\_sb}) song song với nhánh \textit{Actual Path} (\texttt{mon\_if\_sb} $\rightarrow$ \texttt{cle\_dut\_eg\_sb} $\rightarrow$ \texttt{end\_sb}).
+    \item \textbf{Cầu nối \texttt{EVIP} $\rightarrow$ \texttt{scoreboard} (\texttt{l2sw\_top\_env})}: Nối song song hai kênh cho từng port $i = 0..7$: cổng \texttt{m\_driver.item\_collected\_port} (trích mẫu gói TX phát vào DUT) nối vào \texttt{drv2scb\_\allowbreak fifo[i]} để nuôi \textit{Expected Path}, còn cổng \texttt{m\_monitor.item\_collected\_port} (thu gói RX ra từ DUT) nối vào \texttt{mon2scb\_\allowbreak fifo[i]} để nuôi \textit{Actual Path}.
+    \item \textbf{\texttt{RGM Adapter} và \texttt{User Frontdoor} (\texttt{l2sw\_top\_test})}: Gắn \texttt{reg2eup} vào \texttt{model.default\_map} (liên kết \texttt{env.eup.sequencer} và bật \texttt{auto\_predict = 1}) để chuyển các lệnh \texttt{RGM} chuẩn 32-bit thành giao dịch \texttt{EUP}; đồng thời gắn \texttt{User Frontdoor} (\texttt{buff\_fd}) cho 31 thanh ghi rộng của khối \texttt{BUFF} ($46\text{--}256\text{ bit}$, bỏ qua \texttt{edit\_fd} vì \texttt{edit} ở \texttt{UVM\_PASSIVE}).
+    \item \textbf{Liên kết các khối trong \texttt{testtop} qua \texttt{vif} và \texttt{interface} tới \texttt{DUT}}: Bên cạnh các cổng \texttt{TLM} nội bộ, các khối trong \texttt{env} được gắn với \texttt{DUT} thông qua tầng \texttt{virtual interface} và \texttt{static interface} trong \texttt{testtop} (Hình~\ref{fig:l2sw_stage3_pic3}):
+    \begin{itemize}
+        \item \textit{Tuyến dữ liệu Ethernet 8 cổng (\texttt{EVIP} $\leftrightarrow$ \texttt{DUT})}: Ở chiều phát TX, \texttt{m\_driver} lái gói tin qua \texttt{phy\_vif[0..7]} xuống \texttt{l2sw\_top\_\allowbreak if\_conn} (\texttt{EVIP[0..7].phy\_if}) vào \texttt{DUT}; ngược lại ở chiều thu RX, dữ liệu ra từ \texttt{DUT} đi ngược qua \texttt{l2sw\_top\_\allowbreak if\_conn} lên \texttt{phy\_vif[0..7]} để \texttt{m\_monitor} quan sát thụ động rồi gửi lên \texttt{mon\_if\_sb} (độc lập với nhánh \texttt{TX tap} nội bộ từ \texttt{m\_driver} gửi lên \texttt{drv\_if\_sb}).
+        \item \textit{Tuyến điều khiển CPU bus và phụ trợ (\texttt{eup}, \texttt{misc})}: \texttt{eup\_mpc8323\_driver} kết nối hai chiều qua \texttt{eup\_vif} $\leftrightarrow$ \texttt{eup\_if} tới khối \texttt{ip1020} của \texttt{DUT}; các khối \texttt{m\_scheduler}, \texttt{l2sw\_top\_test} và \texttt{scoreboard} liên kết qua \texttt{misc\_vif} $\leftrightarrow$ \texttt{l2sw\_misc\_if}/\texttt{evip\_misc\_if} tới \texttt{DUT}.
+        \item \textit{Tuyến \texttt{clock} và \texttt{reset}}: \texttt{rst\_gen} và ba khối \texttt{*\_clk\_gen} kết nối lần lượt qua \texttt{rst\_vif} $\rightarrow$ \texttt{rst\_if} và \texttt{clk\_vif} $\rightarrow$ \texttt{3x clock\_if} xuống trực tiếp các chân \texttt{RST\_N} và \texttt{CLK} của \texttt{DUT}.
+    \end{itemize}
 \end{enumerate}
-
-\begin{lstlisting}[language=SystemVerilog, caption={Đấu nối TLM giữa \texttt{EVIP}--\texttt{SCB} tại \texttt{l2sw\_top\_env} và gắn \texttt{RGM Adapter}/\texttt{User Frontdoor} tại \texttt{l2sw\_top\_test}.}, label={lst:stage3_connect_phase}]
-// 1. Environment TLM wiring (l2sw_top_env.sv)
-function void connect_phase(uvm_phase phase);
-  super.connect_phase(phase);
-  for (int i = 0; i < allcfg.evip_glb_cfg.num_ports; i++) begin
-    evip.l2_env.m_agent[i].m_driver.item_collected_port.connect(
-        scb.drv_if_sb.drv2scb_fifo[i].analysis_export);
-    evip.l2_env.m_agent[i].m_monitor.item_collected_port.connect(
-        scb.mon_if_sb.mon2scb_fifo[i].analysis_export);
-  end
-endfunction
-
-// 2. RGM adapter & wide frontdoor binding (l2sw_top_test.sv)
-function void connect_phase(uvm_phase phase);
-  eup_reg2eup_adapter reg2eup;
-  super.connect_phase(phase);
-  reg2eup = eup_reg2eup_adapter::type_id::create("reg2eup");
-  model.default_map.set_sequencer(env.eup.sequencer, reg2eup);
-  model.default_map.set_auto_predict(1);
-  set_user_frontdoor(); // Bind active BUFF (<=256b) / EDIT (<=128b) FDs
-endfunction
-\end{lstlisting}
-
-% -------------------------------------------------------------------------
-\subsection{Exact Virtual Interface (\texttt{vif}) Binding Phase Matrix}\label{subsec:stage3_vif_matrix}
-
-Hình~\ref{fig:mini_s3_connect_vif} tổng hợp ba trụ đấu nối \textit{Bottom-Up} của Giai đoạn 3 cùng trục thời gian truy xuất \texttt{vif} phân bố trên các pha UVM; đối chiếu đầy đủ từng nguồn \texttt{vif} được trình bày tại Bảng~\ref{tab:stage3_vif_matrix} (năm pha thực thi thực tế trên \texttt{l2sw\_x8ports\_test} do \texttt{l2sw\_interrupt} thụ động).
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.90\textwidth]{Input_picture/MINI_3_S3_CONNECT_VIF.png}
-\caption{Tóm lược ba trụ đấu nối \textit{Bottom-Up} (\texttt{RAL/Frontdoors}, \texttt{EVIP} $\leftrightarrow$ \texttt{SCB}, \texttt{end\_of\_elaboration}) và phân bổ pha UVM truy xuất \texttt{vif}.}
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_S3B_TLM_RGM_WIRING.png}
+\caption{Bốn mặt phẳng đấu nối \textit{Bottom-Up} trong \texttt{connect\_phase()}: điều khiển \texttt{RGM} $\leftrightarrow$ \texttt{EUP}, nội bộ \texttt{EVIP L2} $\to$ \texttt{L1}, hai kênh trích mẫu TX/RX về khối \texttt{scoreboard} và cầu nối \texttt{vif} $\leftrightarrow$ \texttt{interface} $\leftrightarrow$ \texttt{DUT}.}
+\label{fig:mini_s3b_tlm_rgm}
+\end{figure}
+\FloatBarrier
+
+% -------------------------------------------------------------------------
+\needspace{6\baselineskip}
+\subsection{Virtual Interface (\texttt{vif}) Binding Matrix and Final Elaboration}\label{subsec:stage3_vif_matrix}
+
+Trong kiến trúc UVM chuẩn, mọi \texttt{virtual interface} (\texttt{vif}) thường được truyền qua \texttt{uvm\_config\_db} và lấy gọn trong \texttt{build\_phase} hoặc \texttt{connect\_phase}. Tuy nhiên, do testbench L2SW tích hợp bốn thư viện VIP độc lập (\texttt{uvm\_eup}, \texttt{eth\_vip}, \texttt{uvm\_reset}, \texttt{uvm\_clock}), quá trình gắn \texttt{vif} được tổ chức theo \textbf{hai kênh đăng ký} từ \texttt{testtop} và tách thành \textbf{hai nhóm thời điểm truy xuất} (trước và sau mốc khóa \texttt{end\_of\_elaboration\_phase}) như minh họa tại Hình~\ref{fig:mini_s3_connect_vif} và tổng hợp tại Bảng~\ref{tab:stage3_vif_matrix}:
+
+\begin{itemize}
+    \item \textbf{Hai kênh đăng ký \texttt{vif} từ \texttt{testtop} tại $t = 0$}:
+    \begin{itemize}
+        \item \textit{Kênh \texttt{uvm\_config\_db::set()}}: Dùng cho các VIP độc lập yêu cầu ánh xạ theo đường dẫn phân cấp gồm \texttt{eup\_vif} (\texttt{"*.env.eup.*"}), \texttt{reset\_vif} (\texttt{"*.env.rst\_gen"}) và nhóm \texttt{clock\_vif} (3 nguồn \texttt{clock} DUT cùng \texttt{clk\_mdi\_gen}).
+        \item \textit{Kênh biến toàn cục trong \texttt{package}}: Dùng cho mảng 8 port \texttt{eth\_vip\_pkg::\allowbreak phy\_vif[0..7]} và hai \texttt{interface} phụ trợ \texttt{eth\_vip\_pkg::\allowbreak misc\_vif}, \texttt{l2sw\_env\_pkg::\allowbreak misc\_vif}, giúp nhiều phân hệ (như \texttt{m\_scheduler}, \texttt{m\_driver}/\texttt{m\_monitor}, \texttt{l2sw\_scb} và \texttt{l2sw\_top\_test}) truy cập trực tiếp mà không phải truy vấn lặp theo chuỗi đường dẫn.
+    \end{itemize}
+    \item \textbf{Hai nhóm thời điểm truy xuất \texttt{vif} (\textit{Elaboration} vs.\ \textit{Runtime})}:
+    \begin{itemize}
+        \item \textit{Truy xuất sớm tại giai đoạn Elaboration (\texttt{build\_phase} $\rightarrow$ \texttt{connect\_phase}, $t = 0$)}: Gồm \texttt{eup\_vif}, \texttt{phy\_vif[0..7]} và \texttt{evip\_misc\_if}. Nhóm này cần được kiểm tra sớm ngay khi dựng testbench (\texttt{eup\_driver} báo \texttt{uvm\_fatal} nếu thiếu \texttt{eup\_vif}; \texttt{l1\_agent} gán \texttt{port\_id} ở \texttt{build\_phase}, sau đó \texttt{m\_driver}/\texttt{m\_monitor} tách các \texttt{interface} con \texttt{gmii\_if}, \texttt{pcs\_gx\_if} ở \texttt{connect\_phase}).
+        \item \textit{Truy xuất trễ khi bước vào giai đoạn Runtime ($t \ge 0$, Giai đoạn 4)}: Nhóm \texttt{clock\_vif} được \texttt{clock\_gen} lấy ở đầu \texttt{run\_phase} (chạy nền song song ngay từ $t = 0$ trước vòng lặp phát \texttt{clock}); song song trên chuỗi pha tuần tự, \texttt{reset\_gen} lấy \texttt{reset\_vif} tại đầu \texttt{reset\_phase} để lái \texttt{RST\_N}, và \texttt{l2sw\_top\_test} đọc \texttt{l2sw\_misc\_if} tại \texttt{pre\_configure\_phase} để chờ \textit{CPU bridge} de-assert \texttt{reset} (\texttt{ip1020.mpcrst\_}).
+    \end{itemize}
+    \item \textbf{Khóa cấu trúc tại \texttt{end\_of\_elaboration\_phase()} (\textit{Bottom-Up}, $t = 0$)}\label{subsec:stage3_elab}: Đây là cổng kiểm tra cuối cùng phân tách giữa pha dựng cấu trúc ($t = 0$) và pha chạy theo thời gian ($t > 0$). Tại đây, cây thành phần UVM được khóa cố định, các phân khối trong khối \texttt{scoreboard} (\texttt{l2sw\_scb}) tra cứu và lưu sẵn \textit{handle} tới \texttt{env.evip}, đồng thời \texttt{l2sw\_top\_test} gọi \texttt{print\_topology()} ở độ sâu 3 để xác nhận toàn bộ kết nối tĩnh--động đã hoàn thiện trước khi bước vào Giai đoạn 4.
+\end{itemize}
+
+\begin{figure}[htb]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_S3_CONNECT_VIF.png}
+\caption{Kiến trúc gắn \texttt{virtual interface} (\texttt{vif}) qua hai kênh đăng ký từ \texttt{testtop}, phân tách rõ hai cửa sổ truy xuất (\textit{Elaboration} tại $t = 0$ vs.\ \textit{Runtime} song song từ Giai đoạn 4) và cổng khóa \texttt{end\_of\_elaboration\_phase()}.}
 \label{fig:mini_s3_connect_vif}
 \end{figure}
+\FloatBarrier
 
-\begin{table}[htbp]
+\begin{table}[htb]
 \centering
-\caption{Ma trận cơ chế và pha UVM truy xuất thực tế của các \texttt{virtual interface} (\texttt{vif}) trong testbench L2SW.}
+\caption{Ma trận đăng ký và pha UVM truy xuất thực tế của các \texttt{virtual interface} (\texttt{vif}) trong testbench L2SW.}
 \label{tab:stage3_vif_matrix}
 \setlength{\tabcolsep}{4pt}
 \renewcommand{\arraystretch}{1.20}
 \footnotesize
-\begin{tabular}{|>{\raggedright\arraybackslash}p{2.45cm}|>{\raggedright\arraybackslash}p{3.10cm}|>{\raggedright\arraybackslash}p{3.45cm}|>{\raggedright\arraybackslash}p{2.65cm}|>{\raggedright\arraybackslash}p{4.25cm}|}
+\begin{tabular}{|>{\raggedright\arraybackslash}p{2.35cm}|>{\raggedright\arraybackslash}p{3.05cm}|>{\raggedright\arraybackslash}p{3.35cm}|>{\raggedright\arraybackslash}p{2.75cm}|>{\raggedright\arraybackslash}p{4.30cm}|}
 \hline
-\textbf{\texttt{Virtual Interface}} & \textbf{Cơ chế xuất bản (\textit{Time 0})} & \textbf{Lớp truy xuất (\texttt{sv})} & \textbf{Pha UVM truy xuất} & \textbf{Ghi chú thực thi thực tế} \\ \hline
-\texttt{eup\_vif} & \texttt{uvm\_config\_\allowbreak db::set} (\texttt{"*.env.eup.*"}) & \texttt{eup\_mpc8323\_\allowbreak driver} & \texttt{build\_phase} & Báo lỗi \texttt{NOVIF} (\texttt{uvm\_fatal}) nếu thiếu; biến \texttt{l2sw\_pkg::\allowbreak eup\_vif} không dùng. \\ \hline
-\texttt{phy\_vif[0..7]} & Biến toàn cục \texttt{eth\_vip\_pkg::\allowbreak phy\_vif[i]} & \texttt{eth\_vip\_l1\_agent}, \texttt{l1\_clkgen}; \texttt{base\_driver}, \texttt{base\_monitor} & \texttt{build\_phase} \& \texttt{connect\_phase} & \texttt{l1\_agent} gán \texttt{port\_id} ở \texttt{build}; driver/monitor kiểm tra khớp \texttt{port\_id} và tách \texttt{gmii\_if}, \texttt{pcs\_gx\_if} ở \texttt{connect}. \\ \hline
-\texttt{misc\_vif} (EVIP) & Biến toàn cục \texttt{eth\_vip\_pkg::\allowbreak misc\_vif} & \texttt{m\_scheduler}; \texttt{l1\_clkgen}, \texttt{base\_driver/mon}, \texttt{l2sw\_base\_scb} & \texttt{build\_phase} (\texttt{scheduler}) \& \texttt{connect\_phase} & Đồng bộ \texttt{RST\_}, phát xung \texttt{TOKEN\_UD\_PULSE} và đọc cờ \texttt{evip\_loopback}. \\ \hline
-\texttt{misc\_vif} (L2SW) & Biến toàn cục \texttt{l2sw\_env\_pkg::\allowbreak misc\_vif} & \texttt{l2sw\_top\_test}; \texttt{l2sw\_interrupt} & \texttt{pre\_\allowbreak configure\_\allowbreak phase} \& \texttt{main\_phase} & Truy cập trực tiếp không lưu cục bộ; gọi \texttt{wait\_dut\_\allowbreak reset\_done()} chờ \texttt{ip1020.mpcrst\_}. \\ \hline
-\texttt{reset\_vif} & \texttt{uvm\_config\_\allowbreak db::set} (\texttt{"*.env.\allowbreak rst\_gen"}) & \texttt{reset\_gen} & \texttt{reset\_phase} & Chỉ gọi \texttt{get()} khi bắt đầu \texttt{reset\_phase}, không lấy ở \texttt{build}/\texttt{connect}. \\ \hline
-\texttt{clock\_vif} (Top 3 \& L1) & \texttt{uvm\_config\_\allowbreak db::set} (\texttt{testtop} \& \texttt{l1\_clkgen}) & \texttt{clock\_gen} (3 nguồn DUT \& \texttt{clk\_mdi\_gen}) & \texttt{run\_phase} & Truy xuất đầu \texttt{run\_phase} trước vòng lặp đảo xung nhịp vĩnh viễn. \\ \hline
+\textbf{\texttt{Virtual Interface}} & \textbf{Kênh đăng ký (\textit{Time 0})} & \textbf{Khối truy xuất} & \textbf{Pha UVM truy xuất} & \textbf{Vai trò thực thi} \\ \hline
+\texttt{eup\_vif} & \texttt{uvm\_config\_\allowbreak db::set} (\texttt{"*.env.eup.*"}) & \texttt{eup\_mpc8323\_\allowbreak driver} & \texttt{build\_phase} (\textit{Elaboration}) & Lái bus CPU; báo \texttt{uvm\_fatal} ngay ở \texttt{build\_phase} nếu thiếu \texttt{vif}. \\ \hline
+\texttt{phy\_vif[0..7]} & \texttt{eth\_vip\_pkg::\allowbreak phy\_vif[i]} & \texttt{l1\_agent}, \texttt{l1\_clkgen}; \texttt{m\_driver}, \texttt{m\_monitor} & \texttt{build\_phase} \& \texttt{connect\_phase} (\textit{Elaboration}) & \texttt{l1\_agent} gán \texttt{port\_id} ở \texttt{build}; \texttt{driver}/\texttt{monitor} tách \texttt{gmii\_if}, \texttt{pcs\_gx\_if} ở \texttt{connect}. \\ \hline
+\texttt{evip\_misc\_if} (\texttt{misc\_vif}) & \texttt{eth\_vip\_pkg::\allowbreak misc\_vif} & \texttt{m\_scheduler}; \texttt{l1\_clkgen}, \texttt{m\_driver/mon}, \texttt{l2sw\_scb} & \texttt{build\_phase} \& \texttt{connect\_phase} (\textit{Elaboration}) & Đồng bộ \texttt{RST\_}, tạo xung \texttt{TOKEN\_UD\_PULSE} và đọc cờ \texttt{evip\_loopback}. \\ \hline
+\texttt{clock\_vif} (DUT \& L1) & \texttt{uvm\_config\_\allowbreak db::set} (\texttt{testtop} \& \texttt{l1\_clkgen}) & \texttt{clock\_gen} (3 nguồn DUT \& \texttt{clk\_mdi\_gen}) & \texttt{run\_phase} (\textit{Runtime nền}) & Truy xuất đầu \texttt{run\_phase} (song song từ $t = 0$) trước vòng lặp tạo \texttt{clock}. \\ \hline
+\texttt{reset\_vif} & \texttt{uvm\_config\_\allowbreak db::set} (\texttt{"*.env.\allowbreak rst\_gen"}) & \texttt{reset\_gen} & \texttt{reset\_phase} (\textit{Runtime}) & Truy xuất đầu \texttt{reset\_phase} để lái xung \texttt{RST\_N}. \\ \hline
+\texttt{l2sw\_misc\_if} (\texttt{misc\_vif}) & \texttt{l2sw\_env\_pkg::\allowbreak misc\_vif} & \texttt{l2sw\_top\_test} (tùy chọn \texttt{l2sw\_interrupt}) & \texttt{pre\_\allowbreak configure\_\allowbreak phase} (\textit{Runtime}) & Gọi \texttt{wait\_dut\_\allowbreak reset\_done()} chờ tín hiệu \texttt{ip1020.mpcrst\_} (và ngắt nếu kích hoạt ở \texttt{main\_phase}). \\ \hline
 \end{tabular}
 \end{table}
-
-\begin{tcolorbox}[
-  colback=svbg, colframe=bkblue, fonttitle=\bfseries\small,
-  title={Lưu ý gỡ lỗi từ ma trận phân tán \texttt{virtual interface}},
-  boxrule=0.7pt, arc=2pt, left=8pt, right=8pt, top=5pt, bottom=5pt, breakable
-]
-\small
-Do tích hợp bốn thư viện VIP độc lập (\texttt{uvm\_eup}, \texttt{eth\_vip}, \texttt{uvm\_reset}, \texttt{uvm\_clock}) qua hai kênh xuất bản (\texttt{uvm\_config\_db} và biến \texttt{package}), lỗi thiếu \texttt{reset\_vif}/\texttt{clock\_vif} chỉ bộc lộ muộn tại \texttt{reset\_phase}/\texttt{run\_phase}, còn trật tự \texttt{port\_id} trên \texttt{phy\_vif} phải cố định trước \texttt{connect\_phase} để tránh lệch kiểm tra định danh cổng (Bảng~\ref{tab:stage3_vif_matrix}).
-\end{tcolorbox}
-
-% -------------------------------------------------------------------------
-\subsection{Final Elaboration and Topology Audit (\texttt{end\_of\_elaboration\_phase})}\label{subsec:stage3_elab}
-
-Pha \texttt{end\_of\_\allowbreak elaboration\_phase()} (\textit{Bottom-Up} tại $t = 0$) khóa cấu trúc động qua ba tác vụ:
-\begin{itemize}
-    \item \textbf{\texttt{l2sw\_base\_scb}}: Cả 11 phân khối gọi \texttt{uvm\_top.find("*.env")} và lưu sẵn con trỏ \texttt{evip = env.evip}.
-    \item \textbf{\texttt{eth\_vip\_l2\_env} \& \texttt{eth\_vip\_env}}: In cấu trúc con ở mức \texttt{UVM\_HIGH} và \texttt{UVM\_MEDIUM}.
-    \item \textbf{\texttt{l2sw\_top\_test}}: Gọi \texttt{uvm\_top.\allowbreak print\_\allowbreak topology(printer)} với \texttt{depth = 3} ở mức \texttt{UVM\_NONE} làm bản kiểm toán cây \texttt{uvm\_test\_top.env} trước khi chạy thời gian mô phỏng.
-\end{itemize}
+\FloatBarrier
 
 % =========================================================================
 % 3.5 STAGE 4: HARDWARE RESET, PCS BYPASS & DUT CONFIGURATION
 % =========================================================================
 \section{Stage 4: Hardware Reset, PCS Bypass and DUT Configuration (\texttt{reset} \& \texttt{configure\_phase})}\label{sec:stage4}
 
-Giai đoạn 4 bắt đầu chuỗi pha vận hành theo thời gian (\textit{Runtime Phases}): khởi chạy tiến trình nền \texttt{run\_phase}, cấp xung reset kèm \texttt{force} bỏ qua SerDes, chờ cầu CPU giải trừ reset và nạp thanh ghi DUT qua ba đường truy xuất (Hình~\ref{fig:l2sw_stage4_pic4}, Bảng~\ref{tab:stage4_summary}).
+Sau khi Giai đoạn 3 hoàn tất đấu nối \texttt{TLM}, gắn \texttt{RGM adapter}/\texttt{frontdoor} và khóa cứng \textit{topology} tại $t = 0$, mô phỏng bắt đầu cho thời gian tiến triển ($t > 0$) để bước vào nhóm pha vận hành (\textit{Runtime Phases}). Khác với ba giai đoạn đầu chỉ dựng khung phần mềm ở $t = 0$, Giai đoạn 4 thực hiện bốn nhiệm vụ nối tiếp nhằm đưa phần cứng DUT từ trạng thái chưa khởi tạo về trạng thái sẵn sàng truyền gói: (1) kích chạy các tiến trình nền \texttt{run\_phase} (\texttt{clock}, dịch vụ bus CPU và bộ đếm token), (2) cấp xung \texttt{reset} phần cứng kèm cơ chế \textbf{PCS bypass} để nối thẳng tín hiệu số vào lõi Ethernet của DUT, (3) chờ \textit{CPU bridge} bên trong DUT ổn định, và (4) khóa \texttt{RGM} rồi lập trình toàn bộ thanh ghi cấu hình DUT qua \texttt{sequence} \texttt{dut\_cfg\_seq} song song với quá trình đồng bộ liên kết \texttt{PCS\_SYNC} (Hình~\ref{fig:l2sw_stage4_pic4}).
 
-\begin{figure}[htbp]
+\begin{figure}[htb]
 \centering
 \includegraphics[width=0.95\textwidth]{Input_picture/PIC4.png}
-\caption{Kiến trúc Testbench L2SW tại Giai đoạn 4 (\texttt{reset\_phase} $\rightarrow$ \texttt{pre\_configure\_phase} $\rightarrow$ \texttt{configure\_phase}): Khởi động xung nhịp nền, nhả \texttt{RST\_N} kích hoạt \texttt{force pcs00..07}, chờ \texttt{ip1020.mpcrst\_} và lập trình thanh ghi DUT qua ba đường truy xuất.}
+\caption{Kiến trúc Testbench L2SW tại Giai đoạn 4 (\texttt{reset\_phase} $\rightarrow$ \texttt{pre\_configure\_phase} $\rightarrow$ \texttt{configure\_phase}): Khởi động \texttt{clock} nền, nhả \texttt{RST\_N} kích hoạt \texttt{force pcs00..07} (PCS bypass), chờ \texttt{ip1020.mpcrst\_} và nạp thanh ghi DUT qua ba đường truy xuất.}
 \label{fig:l2sw_stage4_pic4}
 \end{figure}
+\FloatBarrier
 
 % -------------------------------------------------------------------------
+\needspace{10\baselineskip}
 \subsection{Background \texttt{run\_phase} Daemons, Hardware Reset and PCS Bypass}\label{subsec:stage4_reset}
 
-\needspace{4\baselineskip}
-Trình tự khởi động phần cứng từ $0 \rightarrow 1.109.160\text{ ns}$ đi qua bốn chặng liên tiếp kèm sự kiện đồng bộ liên kết \texttt{PCS\_SYNC} tại $11.907\text{ ns}$ (Hình~\ref{fig:mini_s4_reset_cfg}, Bảng~\ref{tab:stage4_summary}):
+Trong UVM, \texttt{run\_phase()} và chuỗi pha chi tiết (\texttt{reset\_phase} $\rightarrow$ \texttt{pre\_configure\_phase} $\rightarrow$ \texttt{configure\_phase}) \textbf{không chạy nối tiếp nhau mà thực thi song song kể từ $t = 0$}. Hình~\ref{fig:mini_s4_reset_cfg} minh họa rõ hai tuyến vận hành song song này từ $0$ đến $1.109.160\text{ ns}$: tuyến trên là các tiến trình nền chạy xuyên suốt bài test, còn tuyến dưới là chuỗi ba pha tuần tự chuẩn bị phần cứng và cấu hình DUT.
 
-\begin{figure}[htbp]
+\begin{figure}[htb]
 \centering
-\includegraphics[width=0.90\textwidth]{Input_picture/MINI_3_S4_RESET_CFG.png}
-\caption{Lưu đồ thời gian Giai đoạn 4 (\texttt{run\_phase} nền $\to$ \texttt{reset\_phase} + \texttt{force pcs00..07} $\to$ chờ \texttt{ip1020.mpcrst\_} $\to$ khóa \texttt{RGM} và chạy \texttt{dut\_cfg\_seq} song song \texttt{PCS\_SYNC}).}
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_S4_RESET_CFG.png}
+\caption{Lưu đồ thời gian hai tuyến song song tại Giai đoạn 4: tuyến tiến trình nền \texttt{run\_phase()} (chạy liên tục từ $t = 0$, hoàn tất \texttt{PCS\_SYNC = OK} tại $11.907\text{ ns}$) và tuyến pha tuần tự \texttt{reset\_phase} (kèm PCS bypass \texttt{force pcs00..07}) $\to$ \texttt{pre\_configure\_phase} (chờ \texttt{ip1020.mpcrst\_}) $\to$ \texttt{configure\_phase} (\texttt{dut\_cfg\_seq} 3 đường truy xuất).}
 \label{fig:mini_s4_reset_cfg}
 \end{figure}
+\FloatBarrier
 
 \begin{enumerate}
-    \item \textbf{Tiến trình nền \texttt{run\_phase()} ($t = 0$, không giữ \texttt{objection})}:
-    Ba \texttt{clock\_gen} phát xung $125/50/25\text{ MHz}$; \texttt{m\_clkgen} phát \texttt{TXCLK\_MDI} ($1.250\text{ MHz}$) chia 10 sang \texttt{TXCLK\_125M} ($125\text{ MHz}$); \texttt{l1\_driver} nạp cấu hình \texttt{PHY\_GX\_KI} và bảng 8b/10b; \texttt{eup} chạy thường trú \texttt{ehost} và \texttt{eup\_mpc8323\_driver} (\texttt{reset\_signals()} // \texttt{get\_and\_drive()}); \texttt{m\_scheduler} đếm \texttt{TOKEN\_UD\_PULSE}; tại \texttt{\#1 ns}, \texttt{testtop} lưu \texttt{l2sw\_env\_pkg::env} phục vụ \texttt{SV\_WR32}/\texttt{RD32}.
-
-    \item \textbf{\texttt{reset\_phase()} và \texttt{force pcs00..07} ($0 \rightarrow 602\text{ ns}$)}:
-    \texttt{rst\_gen} kéo \texttt{RST\_N = 1} ($1\text{ ps}$) rồi giữ \texttt{RST\_N = 0} trong $100\text{--}200\text{ ns}$ ($101{,}536\text{ ns}$ ở Seed 1). Tại cạnh lên \texttt{RST\_N = 1} ($101{,}537\text{ ns}$), \texttt{l2sw\_top\_\allowbreak if\_conn.sv} phát hiện \texttt{PHY\_GX\_KI} và thực thi \texttt{force} nối thẳng \texttt{EVIP[0..7].phy\_if.\allowbreak pcs\_gx\_if} vào \texttt{il2sw\_core.\allowbreak pcs00..07} (bỏ qua SerDes/SGMII ngoài), đồng thời \texttt{eup\_mpc8323\_driver} thoát chờ reset. \texttt{rst\_gen} đợi ổn định thêm $500\text{ ns}$ ($602\text{ ns}$) rồi hạ \texttt{objection}.
-
-    \item \textbf{\texttt{pre\_configure\_phase()} ($602 \rightarrow 11.872\text{ ns}$)}:
-    \texttt{l2sw\_top\_test} gọi \texttt{misc\_vif.\allowbreak wait\_dut\_\allowbreak reset\_done()}, chạy đua \texttt{fork...\allowbreak join\_any} giữa \texttt{@(posedge ip1020.mpcrst\_)} và bộ định thời \texttt{uvm\_fatal} $100\ \mu\text{s}$. Mốc \texttt{mpcrst\_ = 1} tại $11.872\text{ ns}$ xác nhận cầu CPU sẵn sàng.
+    \item \textbf{Tuyến nền \texttt{run\_phase()} ($t = 0$, chạy liên tục và không giữ \texttt{objection})}: Vì các tiến trình nền này chạy vòng lặp vô hạn suốt thời gian mô phỏng nên chúng không nâng \texttt{objection} (tránh làm treo kết thúc mô phỏng), gồm ba nhóm dịch vụ chính:
+    \begin{itemize}
+        \item \textit{Phát \texttt{clock} cho DUT và \texttt{EVIP}}: Ba \texttt{clock\_gen} cấp đồng thời $25/50/125\text{ MHz}$ cho chip; trong mỗi port \texttt{EVIP}, \texttt{m\_clkgen} sinh \texttt{TXCLK\_MDI} ($1.250\text{ MHz}$) và chia 10 sang \texttt{TXCLK\_125M} ($125\text{ MHz}$).
+        \item \textit{Chuẩn bị lớp vật lý \texttt{EVIP} và \textit{scheduler}}: \texttt{m\_driver} nạp chế độ \texttt{PHY\_GX\_KI} cùng bảng mã 8b/10b; \texttt{m\_scheduler} bắt đầu vòng đếm xung \texttt{TOKEN\_UD\_PULSE} ($800\text{ ns}$) nhưng tạm giữ cờ chặn phát gói trong lúc chờ cấu hình DUT.
+        \item \textit{Khởi chạy dịch vụ CPU bus}: Khối \texttt{eup} kích hoạt \texttt{ehost} và \texttt{eup\_mpc8323\_driver} ở trạng thái thường trú, sẵn sàng phục vụ lệnh đọc/ghi thanh ghi ngay sau khi \texttt{reset} kết thúc.
+    \end{itemize}
+    \item \textbf{\texttt{reset\_phase()} và cơ chế PCS bypass ($0 \rightarrow 602\text{ ns}$)}:
+    \begin{itemize}
+        \item \textit{Cấp xung \texttt{reset} ngoài}: \texttt{rst\_gen} kéo chân \texttt{RST\_N = 0} trong $100\text{--}200\text{ ns}$ ($101{,}5\text{ ns}$ ở \texttt{seed = 1}) rồi de-assert lên mức \texttt{1}, sau đó giữ thêm $500\text{ ns}$ ổn định cho phần cứng trước khi kết thúc pha; ngay khi \texttt{RST\_N = 1}, \texttt{eup\_mpc8323\_driver} thoát trạng thái chờ \texttt{reset}.
+        \item \textit{Cơ chế \textbf{PCS bypass} (\texttt{force pcs00..07})}: Trong chuẩn Ethernet 1000BASE-X/SGMII, tín hiệu sau tầng PCS đi qua khối \texttt{SerDes} ra chân vật lý. Do mô phỏng \texttt{SerDes} ở cấp độ bit nối tiếp $1{,}25\text{ Gbps}$ rất tốn thời gian mà không phải trọng tâm kiểm chứng logic chuyển mạch L2, ngay tại cạnh lên \texttt{RST\_N}, khối \texttt{l2sw\_top\_\allowbreak if\_conn} dùng lệnh \texttt{force} nối thẳng \texttt{EVIP[0..7].phy\_if.\allowbreak pcs\_gx\_if} (dạng song song \texttt{8b+K}) vào trực tiếp các lõi \texttt{il2sw\_core.\allowbreak pcs00..07}, gọi là cơ chế \textbf{PCS bypass}.
+    \end{itemize}
+    \item \textbf{\texttt{pre\_configure\_phase()} -- Chờ \textit{CPU bridge} ổn định ($602 \rightarrow 11.872\text{ ns}$)}: Dù chân \texttt{RST\_N} bên ngoài đã lên mức \texttt{1} từ $101{,}5\text{ ns}$, các khối nội bộ bên trong DUT (khối khóa pha \texttt{clk\_wiz\_0} và mạch đồng bộ \texttt{reset} của \textit{CPU bridge} \texttt{ip1020}) vẫn cần thời gian ổn định trước khi nhận được giao dịch bus CPU. Do đó \texttt{l2sw\_top\_test} gọi \texttt{misc\_vif.\allowbreak wait\_dut\_\allowbreak reset\_done()} chờ cạnh lên của tín hiệu reset nội bộ \texttt{ip1020.mpcrst\_ = 1} (kèm \textit{timeout guard} $100\ \mu\text{s}$), đảm bảo không có lệnh ghi thanh ghi nào bị mất do gửi quá sớm.
 \end{enumerate}
 
 % -------------------------------------------------------------------------
-\subsection{RGM Locking and Three-Path DUT Configuration (\texttt{configure\_phase})}\label{subsec:stage4_cfg}
+\needspace{6\baselineskip}
+\subsection{RGM Locking, Link Synchronization (\texttt{PCS\_SYNC}) and DUT Configuration (\texttt{configure\_phase})}\label{subsec:stage4_cfg}
 
-\needspace{4\baselineskip}
-Tại $11.872\text{ ns}$, \texttt{l2sw\_base\_test::\allowbreak configure\_phase()} chuẩn bị và khởi chạy chuỗi lập trình 19 bước \texttt{dut\_cfg\_seq}:
+Tại $11.872\text{ ns}$, khi \texttt{ip1020.mpcrst\_ = 1} xác nhận \textit{CPU bridge} đã sẵn sàng, \texttt{l2sw\_base\_test::\allowbreak configure\_phase()} khóa cấu trúc \textit{register model} và thực thi \texttt{sequence} cấu hình 19 bước \texttt{dut\_cfg\_seq}:
 
 \begin{itemize}
-    \item \textbf{Chuẩn bị ($11.872 \rightarrow 11.892\text{ ns}$)}: Đóng băng lưu lượng (\texttt{TOKEN\_STOP = 1}), in tóm tắt \texttt{evip\_\{trf,\allowbreak pkt\}\_cfg}, gọi \texttt{model.reset()/\allowbreak randomize()/\allowbreak lock\_model()} (khi \texttt{!RGM\_OFF}), rồi khởi tạo \texttt{dut\_cfg\_seq} (gắn \texttt{allcfg}, \texttt{eup}, đăng ký ngược \texttt{allcfg.\allowbreak dut\_cfg\_seq}) và chạy \texttt{dut\_cfg\_seq.start(null)}.
-    \item \textbf{Mốc đồng bộ nền \& tổng tải}: Ngay đầu \texttt{configure\_phase} tại \textbf{$11.907\text{ ns}$} ($35\text{ ns}$ sau \texttt{mpcrst\_}), cả 8 bộ thu \texttt{m\_pcs\_gx} đạt \texttt{PCS\_GX\_SYNC\_\allowbreak SYNC\_\allowbreak ACQUIRED\_1} (\textbf{\texttt{PCS\_SYNC = OK}}). Qua 19 bước ($11.892 \rightarrow 1.109.160\text{ ns}$), chuỗi thực thi \textbf{$1.057$ thao tác CSR} ($3$ \texttt{wr\_cfg\_seq} của \texttt{gmac\_cfg}, $845$ \texttt{wr\_seq}, $209$ \texttt{rd\_seq}) $\Rightarrow$ \textbf{$1.172$ giao dịch EUP 32-bit} $\Rightarrow$ \textbf{$2.344$ chu kỳ bus 16-bit} trên ba đường truy xuất (chi tiết tại Mục~\ref{sec:zoom_rgm_eup}):
+    \item \textbf{Khóa lưu lượng và khóa \texttt{RGM} ($11.872 \rightarrow 11.892\text{ ns}$)}: Testbench đặt \texttt{TOKEN\_STOP = 1} để tạm khóa \textit{scheduler} của \texttt{EVIP} (ngăn không cho bất kỳ gói dữ liệu nào đi vào DUT khi các bảng định tuyến chưa được nạp xong). Tiếp đó, \texttt{model} lần lượt gọi \texttt{reset()} (đưa giá trị \textit{mirror} về mặc định sau reset), \texttt{randomize()} (sinh giá trị cấu hình theo ràng buộc của testcase) và \texttt{lock\_model()} (khóa cố định \textit{address map} của \texttt{RGM}), rồi khởi tạo \texttt{dut\_cfg\_seq} (gắn \textit{handle} \texttt{allcfg}, \texttt{eup}) và kích chạy \texttt{dut\_cfg\_seq.start(null)}.
+    \item \textbf{Hoàn tất đồng bộ liên kết \texttt{PCS\_SYNC} trên tuyến nền ($11.907\text{ ns}$)}: Sau khi \texttt{PCS bypass} nối trực tiếp \texttt{EVIP} vào \texttt{il2sw\_core.pcs00..07}, hai bên liên tục trao đổi chuỗi ký tự rỗi (\texttt{/I/}) để căn chỉnh biên ký tự theo chuẩn IEEE 802.3 Clause 36. Ngay đầu \texttt{configure\_phase} tại $11.907\text{ ns}$, toàn bộ 8 port \texttt{EVIP} đồng loạt đạt trạng thái \textbf{\texttt{PCS\_SYNC = OK}} (\textit{PCS Link Synchronization} -- xác nhận liên kết vật lý đã khóa đồng bộ và sẵn sàng truyền gói ở Giai đoạn 5).
+    \item \textbf{Lập trình cấu hình DUT qua ba đường truy xuất ($11.892 \rightarrow 1.109.160\text{ ns}$, chiếm $97{,}2\%$ thời gian mô phỏng)}: Qua 19 bước thực thi, \texttt{dut\_cfg\_seq} hoàn thành \textbf{1.057 thao tác CSR}, mở rộng thành \textbf{1.172 giao dịch \texttt{EUP} 32-bit} trên bus CPU qua sự phối hợp của ba đường truy xuất:
     \begin{enumerate}
-        \item \textbf{Đường A ($\le 32\text{ b}$ RAL)}: Qua \texttt{model} $\rightarrow$ \texttt{reg2eup} $\rightarrow$ \texttt{eup} để nạp \texttt{glbl}, \texttt{gmac} (\texttt{upen\_\{txen,\allowbreak rxen,\allowbreak txfcsen\} = 8'hFF}), đọc \texttt{pen\_frst.currdy}, nạp bảng \texttt{DDR MAC} 7 bước (lưu \texttt{mac\_crc41[40:32]} vào 9 bit thấp của \texttt{keymsb[10:0]} + \texttt{keylsb[31:0]}), \texttt{EFP/FEFP/GID}, \texttt{HDL2/COS} và \texttt{TM/BUFF} 32 b.
-        \item \textbf{Đường B ($> 32\text{ b}$ Frontdoor \& Raw)}: Thanh ghi 46--256 b của \texttt{BUFF} qua \texttt{buff\_fd} (và 4 mảng 64 b $\le 128\text{ b}$ của \texttt{EDIT} qua \texttt{edit\_fd} khi \texttt{UVM\_ACTIVE}) gọi thẳng \texttt{eup.ehost.WR32/RD32}; riêng \texttt{lkup\_wr\_pcp\_decode()} bỏ qua RAL qua \texttt{SV\_WR32}.
-        \item \textbf{Đường C (\texttt{allcfg.\allowbreak dut\_cfg\_seq} DB)}: \texttt{pre\_load\_\allowbreak database()} tính sẵn hàm băm (\texttt{efp\_crc12}, \texttt{mac\_crc15/41}, \texttt{crc7in40b}) và xuất bản \texttt{flow\_infos[]}/\texttt{user\_infos[]} (\texttt{vpidi/o}, \texttt{iefp/oefp}, \texttt{vpmap} từ \texttt{allcfg.efp\_vport\_map}, \texttt{queue\_id}) cho \texttt{scb}; \texttt{post\_load\_\allowbreak database()} in bảng tổng kết cuối chuỗi.
+        \item \textbf{Đường A -- RAL chuẩn ($\le 32\text{ bit}$)}: Dùng cho các thanh ghi chuẩn có độ rộng không quá 32 bit, đi qua \texttt{model} $\rightarrow$ \texttt{reg2eup} $\rightarrow$ \texttt{eup} để nạp cấu hình toàn cục (\texttt{glbl}), bật truyền/nhận và chèn FCS cho cả 8 port (\texttt{gmac}), nạp các bảng \textit{lookup} định tuyến (\texttt{DDR MAC}, \texttt{EFP/FEFP}, \texttt{HDL2/COS}) và nhóm thanh ghi 32-bit của khối \texttt{TM/BUFF}.
+        \item \textbf{Đường B -- \texttt{User Frontdoor} ($> 32\text{ bit}$) và ghi trực tiếp}: Do \texttt{adapter} chuẩn \texttt{reg2eup} chỉ hỗ trợ thanh ghi $\le 32\text{ bit}$, 31 thanh ghi rộng ($46\text{--}256\text{ bit}$) của khối \texttt{BUFF} bắt buộc đi qua \texttt{buff\_fd} để chia lát 32-bit qua các \textit{hold register} (thanh ghi đệm gom các lát 32-bit trước khi chốt đồng thời vào thanh ghi rộng) rồi gọi thẳng \texttt{eup.ehost.\allowbreak WR32/RD32} (kèm một số lệnh ghi trực tiếp \texttt{SV\_WR32}); nhánh \texttt{edit} được bỏ qua do đang ở \texttt{UVM\_PASSIVE}.
+        \item \textbf{Đường C -- Đồng bộ \textit{shared database} cho \texttt{scoreboard} (\texttt{allcfg.\allowbreak dut\_cfg\_seq})}: Để khối \texttt{scoreboard} dự đoán chính xác cổng đích mà không cần đọc ngược thanh ghi từ phần cứng, hàm \texttt{pre\_load\_\allowbreak database()} tính trước các giá trị băm địa chỉ (\texttt{efp\_crc12}, \texttt{mac\_crc15/41}) và xuất bản hai bảng dùng chung \texttt{flow\_infos[]} và \texttt{user\_infos[]} (chứa ánh xạ \texttt{vpidi/o}, \texttt{iefp/oefp}, \texttt{queue\_id}) cho \textit{reference model} sử dụng ở Giai đoạn 5.
     \end{enumerate}
 \end{itemize}
-
-\begin{table}[htbp]
-\centering
-\caption{Tổng hợp trình tự pha và các đường truy xuất cấu hình DUT tại Giai đoạn 4 (\texttt{l2sw\_x8ports\_test}, Seed 1).}
-\label{tab:stage4_summary}
-\setlength{\tabcolsep}{4pt}
-\renewcommand{\arraystretch}{1.20}
-\footnotesize
-\begin{tabular}{|>{\raggedright\arraybackslash}p{2.7cm}|>{\raggedright\arraybackslash}p{2.3cm}|>{\raggedright\arraybackslash}p{3.4cm}|>{\raggedright\arraybackslash}p{7.4cm}|}
-\hline
-\textbf{Pha / Bước} & \textbf{Mốc thời gian} & \textbf{Khối điều khiển} & \textbf{Tác vụ và đường truy xuất chính} \\ \hline
-\texttt{run\_phase} (nền) & $0\text{ ns}$ (liên tục) & \texttt{3x *\_clk\_gen}, \texttt{m\_clkgen}, \texttt{eup}, \texttt{m\_scheduler} & Phát xung $25/50/125\text{ MHz}$ \& MDI $1.250\text{ MHz}$; chạy thường trú \texttt{ehost}, \texttt{eup\_mpc8323\_driver} và vòng đếm token. \\ \hline
-\texttt{reset\_phase} & $0 \rightarrow 602\text{ ns}$ & \texttt{rst\_gen}, \texttt{l2sw\_top\_\allowbreak if\_conn} & Kéo thấp \texttt{RST\_N} ($101{,}5\text{ ns}$), nhả \texttt{RST\_N = 1} kích hoạt \texttt{force pcs00..07} bỏ qua SerDes, chờ ổn định $500\text{ ns}$. \\ \hline
-\texttt{pre\_\allowbreak configure\_\allowbreak phase} & $602 \rightarrow 11.872\text{ ns}$ & \texttt{l2sw\_top\_test}, \texttt{l2sw\_misc\_if} & Đợi cạnh lên \texttt{ip1020.mpcrst\_ = 1} (giới hạn $100\ \mu\text{s}$) xác nhận cầu vi xử lý cục bộ hoàn tất giải trừ reset. \\ \hline
-\texttt{configure\_\allowbreak phase} (Chuẩn bị \& Đường C) & $11.872 \rightarrow 11.892\text{ ns}$ & \texttt{l2sw\_base\_test}, \texttt{dut\_cfg\_seq} & Đặt \texttt{TOKEN\_STOP = 1}; \texttt{model.reset()/\allowbreak randomize()/\allowbreak lock\_model()}; chạy \texttt{pre\_load\_\allowbreak database()} xuất bản \texttt{flow\_infos[]}/\allowbreak \texttt{user\_infos[]}. \\ \hline
-\texttt{configure\_\allowbreak phase} (Đường A \& B -- 19 bước) & $11.892 \rightarrow 1.109.160\text{ ns}$ & \texttt{dut\_cfg\_seq}, \texttt{RGM}, \texttt{eup\_agent} & Thực thi $1.057$ thao tác CSR ($1.172$ giao dịch EUP 32-bit): \texttt{glbl}/\texttt{gmac} (3 CSR), \texttt{lkup} (\texttt{currdy}, 8 MAC DDR, EFP/FEFP, HDL2/COS), \texttt{tm} (\texttt{MASTER\_PEN}, 4 vòng khởi tạo bộ nhớ, Policer, \texttt{LAGGRP\_PEN}, 288 hàng đợi); bỏ qua \texttt{edit} (\texttt{PASSIVE}). Nền: 8 cổng EVIP đạt \texttt{PCS\_SYNC = OK} tại $11.907\text{ ns}$. \\ \hline
-\end{tabular}
-\end{table}
+\FloatBarrier
 
 % =========================================================================
 % 3.6 STAGE 5: TRAFFIC EXECUTION, COMPLETION SYNC & REPORTING
 % =========================================================================
 \section{Stage 5: Traffic Execution, Completion Sync and Reporting (\texttt{main} \& \texttt{report\_phase})}\label{sec:stage5}
 
-Sau hai pha đệm \texttt{post\_configure\_phase} và \texttt{pre\_main\_phase} ($+2\text{ ns}$), Giai đoạn 5 thực thi phát/thu lưu lượng song công, đối chiếu tự động và kết xuất báo cáo (Hình~\ref{fig:l2sw_stage5_pic5}).
+Sau khi \texttt{configure\_phase} hoàn tất nạp cấu hình thanh ghi cho DUT, đồng bộ liên kết \texttt{PCS\_SYNC = OK} trên cả 8 port và xuất bản bảng định tuyến dùng chung cho khối \texttt{scoreboard}, testbench bước qua hai pha chuyển tiếp \texttt{post\_configure\_phase} và \texttt{pre\_main\_phase} để tiến vào Giai đoạn~5. Trong \texttt{main\_phase}, toàn bộ luồng kiểm chứng khép kín vận hành song song theo hai phần tách biệt: \textbf{Phần 1 -- Luồng phát TX (\textit{Stimulus Path})} tạo khung Ethernet, đóng gói L2$\rightarrow$L1, tuần tự hóa qua GMII/PCS vào DUT đồng thời trích bản sao tham chiếu; và \textbf{Phần 2 -- Luồng thu RX \& kiểm chứng (\textit{Monitor \& Scoreboard Path})} chuyển mạch gói qua lõi DUT, thu nhận thụ động tại \texttt{m\_monitor}, dự đoán song song trên 8 tầng \textit{reference model} và so khớp từng byte tại \texttt{end\_sb}, trước khi đồng bộ kết thúc và tổng kết báo cáo ở \texttt{report\_phase} (Hình~\ref{fig:l2sw_stage5_pic5}).
 
-\begin{figure}[htbp]
+\begin{figure}[htb]
 \centering
 \includegraphics[width=0.95\textwidth]{Input_picture/PIC5.png}
-\caption{Kiến trúc Testbench L2SW tại Giai đoạn 5 (\texttt{main\_phase} $\rightarrow$ \texttt{report\_phase}): Giải phóng token, phát song song 8 chuỗi \texttt{test\_seq[0..7]}, vòng đối chiếu kép Expected/Actual tại \texttt{scb}, đồng bộ kết thúc \texttt{wait\_test\_done()} và báo cáo tổng hợp.}
+\caption{Kiến trúc Testbench L2SW tại Giai đoạn 5 (\texttt{main\_phase} $\rightarrow$ \texttt{report\_phase}): Giải phóng token, phát song song 8 \texttt{sequence} \texttt{test\_seq[0..7]}, vòng đối chiếu kép Expected/Actual tại khối \texttt{scoreboard}, đồng bộ kết thúc \texttt{wait\_test\_done()} và tổng kết báo cáo.}
 \label{fig:l2sw_stage5_pic5}
 \end{figure}
+\FloatBarrier
 
 % -------------------------------------------------------------------------
-\subsection{Parallel Traffic Launch and Dual Verification Loop (\texttt{main\_phase})}\label{subsec:stage5_main}
+\needspace{10\baselineskip}
+\subsection{TX Dataflow: Stimulus Generation, L2-to-L1 Framing and DUT Injection}\label{subsec:stage5_main}
 
-Tại $1.109.162\text{ ns}$, vòng lặp kiểm chứng khép kín vận hành đồng thời trên ba tuyến:
+Khi bước vào \texttt{main\_phase()}, \texttt{l2sw\_base\_test} nâng \texttt{objection}, mở khóa \textit{scheduler} bằng lệnh \texttt{TOKEN\_STOP = 0}, cấp phát mảng 8 \texttt{sequence} \texttt{test\_seq[0..7]} (\texttt{eth\_vip\_l2\_\allowbreak eth\_base\_seq}, gán \texttt{port\_id = i}) và khởi chạy song song qua \texttt{fork...\allowbreak join\_none} trên toàn bộ các port có \texttt{db\_get\_port\_eni(i) == 1}. Cùng lúc, 8 \texttt{sequence} tầng thấp \texttt{l2tol1\_seq[0..7]} đã thường trú sẵn trên \texttt{m\_agent[i].\allowbreak m\_sequencer} (qua \texttt{default\_sequence}) để kéo liên tục các khung L2 từ \texttt{l2\_env.\allowbreak m\_sequencer[i]}. Luồng biến đổi dữ liệu phía phát từ cấu hình tới hai ngõ ra (DUT và \textit{TX tap}) được minh họa tại Hình~\ref{fig:mini_s5_tx_dataflow} và tóm lược cụ thể theo gói mẫu \texttt{PKT[0]} (\texttt{PORT[0]} $\rightarrow$ \texttt{PORT[1]}) tại Bảng~\ref{tab:stage5_tx_stages}:
 
+\begin{figure}[htb]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_6A_TX_DATAFLOW.png}
+\caption{Chi tiết luồng dữ liệu phát TX (\textit{Stimulus Path}) tại \texttt{main\_phase}: biến đổi dữ liệu từng giai đoạn từ \texttt{test\_seq[0..7]} ($65/66\text{ B}$ L2) $\to$ \texttt{l2tol1\_seq[0..7]} ($73/74\text{ B} + 12\text{ B}$ IPG) $\to$ \texttt{m\_driver} rẽ hai nhánh vào DUT (\texttt{8b+K}) và \textit{TX tap} sang \texttt{scoreboard}.}
+\label{fig:mini_s5_tx_dataflow}
+\end{figure}
+\FloatBarrier
+
+\needspace{10\baselineskip}
+\paragraph{Giai đoạn T1 -- Cấp quyền \textit{credit}, hình thành khung Ethernet L2 và trừ token (\texttt{m\_scheduler} $\rightarrow$ \texttt{test\_seq[0..7]}).}
+\textbf{Input}: Hồ sơ cấu hình khung từ \texttt{evip\_pkt\_cfg} (\texttt{MAC\_DA = aaaa\_dddd\_000i}, \texttt{MAC\_SA = aaaa\_cccc\_000i}, \texttt{EtherType = 0x0600}, \texttt{stag\_en = ctag\_en = 0} nên \texttt{hdrlen = 18 B}, chế độ \texttt{LEN\_INC} từ \texttt{prev\_data\_len = 64} trong miền $64\text{--}500\text{ B}$, tải \texttt{VIP\_PAYLOAD\_TYPE\_INC}, bật \texttt{l2\_pkt\_id\_en = 1} và \texttt{fcs\_en = 1}), cấu hình phát \texttt{+NUM\_TX\_PKTS = 2} gói/port từ \texttt{evip\_trf\_cfg} và quyền phát \texttt{(p, f, u)} từ \texttt{m\_scheduler}. Quá trình tạo gói diễn ra tuần tự qua năm bước (tổng hợp tại Hình~\ref{fig:mini_s5_t1_pkt_form}):
+
+\medskip
+\noindent\textbf{(a) Kiểm tra và cấp quyền phát \textit{credit} (\texttt{m\_scheduler})}: Khối \texttt{m\_scheduler} nạp định kỳ ba bậc \textit{token bucket} độc lập theo xung \texttt{TOKEN\_UD\_PULSE} chu kỳ $800\text{ ns}$ ($+80\text{ B}$ cho \textit{User} $20\text{k--}30\text{k B}$ và \textit{Flow} $20\text{k--}40\text{k B}$, $+100\text{ B}$ cho \textit{Port} $20\text{k--}50\text{k B}$). Trước khi tạo gói, \texttt{test\_seq[i]} gọi \texttt{srch\_traffic\_\allowbreak sched\_port()} kiểm tra đồng thời cả ba bậc và chỉ xuất phát khi cả ba đều đạt ngưỡng $20\text{k B}$, nếu thiếu sẽ tạm dừng chờ \texttt{@E\_CREDIT\_\allowbreak INCREASED} (Hình~\ref{fig:t1a_credit}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_7_T1A_CREDIT.png}
+\caption{Bước T1(a): Cơ chế kiểm tra và cấp quyền \textit{credit} 3 bậc \textit{token bucket} trong \texttt{m\_scheduler} (\textit{User}, \textit{Flow}, \textit{Port}) theo chu kỳ nạp $800\text{ ns}$.}
+\label{fig:t1a_credit}
+\end{figure}
+\FloatBarrier
+
+\noindent\textbf{(b) Khởi tạo phần đầu khung và tính kích thước tải (\texttt{make\_packet()})}: Hàm \texttt{make\_packet()} cấp phát đối tượng \texttt{eth\_vip\_l2\_\allowbreak eth\_pkt}, điền \texttt{MAC\_DA}, \texttt{MAC\_SA}, \texttt{EtherType = 0x0600} và bỏ qua khe thẻ VLAN do \texttt{STAG/CTAG} đang tắt. Chế độ \texttt{LEN\_INC} cộng trước $+1$ vào \texttt{prev\_data\_len} ($64 \rightarrow 65\text{ B}$ ở \texttt{PKT[0]}, $65 \rightarrow 66\text{ B}$ ở \texttt{PKT[1]}), sau khi trừ $18\text{ B}$ phần đầu và đuôi cố định để cấp phát mảng tải \texttt{l2\_data\_unit} dài $47\text{ B}$ và $48\text{ B}$ (Hình~\ref{fig:t1b_hdr_size}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_7_T1B_HDR_SIZE.png}
+\caption{Bước T1(b): Khởi tạo cấu trúc khung L2 trong \texttt{make\_packet()} và tính kích thước mảng tải \texttt{l2\_data\_unit} theo quy tắc tăng trước $+1$ của \texttt{LEN\_INC}.}
+\label{fig:t1b_hdr_size}
+\end{figure}
+\FloatBarrier
+
+\noindent\textbf{(c) Nhúng mã định danh \texttt{l2\_pkt\_id} và điền payload liên tục}: Hàm \texttt{fill\_\allowbreak stream\_\allowbreak signature()} ghi số thứ tự $2\text{ B}$ \texttt{l2\_pkt\_id} (Big-Endian) vào đầu mảng tải (từ \texttt{0x69cc} trên \texttt{PKT[0]} tăng $+1$ thành \texttt{0x69cd} trên \texttt{PKT[1]} theo \texttt{seed = 1}). Phần tải còn lại được \texttt{stream.fill\_data()} điền nối tiếp liên tục theo dãy tăng 8-bit bắt đầu từ \texttt{0x33} mà không đặt lại giữa các gói (\texttt{0x33..0x5f} trên \texttt{PKT[0]} nối sang \texttt{0x60..0x8d} trên \texttt{PKT[1]}, Hình~\ref{fig:t1c_id_payload}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_7_T1C_ID_PAYLOAD.png}
+\caption{Bước T1(c): Cơ chế nhúng mã định danh \texttt{l2\_pkt\_id} và duy trì trạng thái byte tải tăng liên tục \texttt{PLD\_INC} không đặt lại giữa \texttt{PKT[0]} và \texttt{PKT[1]}.}
+\label{fig:t1c_id_payload}
+\end{figure}
+\FloatBarrier
+
+\noindent\textbf{(d) Đóng gói mảng byte và tính mã kiểm lỗi \texttt{CRC-32} (\texttt{pack()} + \texttt{fcs\_calc()})}: Hàm \texttt{pack()} ghép phẳng tất cả các trường từ \texttt{MAC\_DA} tới hết payload thành mảng $61\text{ B}$ (\texttt{PKT[0]}) hoặc $62\text{ B}$ (\texttt{PKT[1]}). Kế tiếp, \texttt{fcs\_calc()} tính \texttt{CRC-32} theo chuẩn IEEE 802.3 (đa thức \texttt{0x04C11DB7}, giá trị khởi tạo \texttt{0xFFFF\_FFFF}) phủ toàn bộ mảng này và gắn $4\text{ B}$ \texttt{FCS} vào đuôi (\texttt{37 02 3a d8} cho \texttt{PKT[0]}, \texttt{61 68 cf 40} cho \texttt{PKT[1]}, Hình~\ref{fig:t1d_pack_crc}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_7_T1D_PACK_CRC.png}
+\caption{Bước T1(d): Làm phẳng mảng byte bằng \texttt{pack()} và tính toán gắn đuôi $4\text{ B}$ \texttt{FCS} (\texttt{CRC-32}) bằng \texttt{fcs\_calc()}.}
+\label{fig:t1d_pack_crc}
+\end{figure}
+\FloatBarrier
+
+\noindent\textbf{(e) Trừ token lưu lượng và bắt tay chuyển tầng (\texttt{trf\_db\_update()} $\rightarrow$ \texttt{send\_request()})}: Cuối \texttt{make\_packet()}, \texttt{trf\_db\_update()} trừ đúng số byte L2 ($-65\text{ B}$ rồi $-66\text{ B}$, không tính phần vật lý L1) ở cả ba bậc \textit{token bucket} và giảm bộ đếm \texttt{user\_trans\_cnt} ($2 \rightarrow 1 \rightarrow 0$). Sau đó \texttt{send\_request()} đẩy \texttt{PKT[0]} xuống \texttt{m\_sequencer[i]} rồi chờ \texttt{wait\_for\_item\_done()} tới khi phát xong hoàn toàn trên dây mới mở khóa tạo \texttt{PKT[1]} (Hình~\ref{fig:t1e_deduct_hs}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_7_T1E_DEDUCT_HANDSHAKE.png}
+\caption{Bước T1(e): Trừ token đúng kích thước L2 trong \texttt{trf\_db\_update()} và cơ chế bắt tay đồng bộ \texttt{send\_request()} / \texttt{wait\_for\_item\_done()} sang tầng L1.}
+\label{fig:t1e_deduct_hs}
+\end{figure}
+\FloatBarrier
+
+\noindent\textbf{Output}: Mỗi port tạo hoàn chỉnh hai đối tượng \texttt{eth\_vip\_l2\_\allowbreak generic\_pkt} dài \textbf{65~B} (\texttt{PKT[0]}) và \textbf{66~B} (\texttt{PKT[1]}); toàn 8 port tạo \textbf{16 gói L2 / 1.048~B} chuyển sang Giai đoạn~T2 (Hình~\ref{fig:mini_s5_t1_pkt_form}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.90\textwidth]{Input_picture/MINI_3_6C_T1_PKT_FORMATION.png}
+\caption{Tổng hợp Giai đoạn T1 (\texttt{m\_scheduler} $\to$ \texttt{test\_seq[0..7]}): cấu trúc chi tiết từng trường byte của \texttt{PKT[0]} ($65\text{ B}$) và tính liên tục sang \texttt{PKT[1]} ($66\text{ B}$) trên \texttt{PORT[0]}.}
+\label{fig:mini_s5_t1_pkt_form}
+\end{figure}
+\FloatBarrier
+
+% -------------------------------------------------------------------------
+\needspace{10\baselineskip}
+\paragraph{Giai đoạn T2 -- Đóng khung vật lý L2 $\rightarrow$ L1, tự đệm và ấn định IPG (\texttt{l2tol1\_\allowbreak seq[0..7]}).}
+\textbf{Input}: Các khung Ethernet Tầng~2 (\texttt{eth\_vip\_l2\_\allowbreak generic\_pkt}, $65/66\text{ B}$) nằm trong hàng đợi \texttt{m\_sequencer[i]} của tầng L2. Việc chuyển tầng thực hiện qua năm bước (tổng hợp tại Hình~\ref{fig:mini_s5_t2_l2tol1}):
+
+\medskip
+\noindent\textbf{(a) Kéo giao dịch từ tầng L2 (\texttt{get\_next\_item()})}: Mỗi cổng chạy thường trú một \texttt{l2tol1\_seq[i]} (qua \texttt{default\_sequence} trên \texttt{m\_agent[i].\allowbreak m\_sequencer}). Trong vòng lặp \texttt{forever}, \texttt{sequence} này liên tục kéo từng khung L2 từ \texttt{m\_sequencer[i]} qua cổng TLM \texttt{l2\_seq\_item\_port} (Hình~\ref{fig:t2a_pull_l2}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_7_T2A_PULL_L2.png}
+\caption{Bước T2(a): Vòng lặp kéo giao dịch L2 liên tục qua cầu nối \texttt{l2\_seq\_item\_port} của \texttt{l2tol1\_seq[i]}.}
+\label{fig:t2a_pull_l2}
+\end{figure}
+\FloatBarrier
+
+\noindent\textbf{(b) Tạo vỏ bọc vật lý và phần mào đầu đồng bộ (\texttt{eth\_vip\_l1\_\allowbreak transfer})}: Với mỗi khung L2 nhận về, \texttt{l2tol1\_seq[i]} cấp phát một giao dịch Tầng~1 \texttt{eth\_vip\_l1\_\allowbreak transfer}. Vì cấu hình \texttt{PHY\_GX\_KI} giữ nguyên phần đồng bộ (\texttt{PREAMBLE\_DISABLE = 0}), đối tượng này gắn thêm $7\text{ B}$ Preamble (\texttt{0x55}) và $1\text{ B}$ SFD (\texttt{0xD5}) vào trước khung L2 (Hình~\ref{fig:t2b_l1_wrap}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_7_T2B_L1_WRAP.png}
+\caption{Bước T2(b): Khởi tạo vỏ bọc \texttt{eth\_vip\_l1\_transfer} và gắn $8\text{ B}$ đồng bộ vật lý (\texttt{7 B Preamble + 1 B SFD}) phía trước khung L2.}
+\label{fig:t2b_l1_wrap}
+\end{figure}
+\FloatBarrier
+
+\noindent\textbf{(c) Kiểm tra quy tắc tự đệm tối thiểu (\texttt{INSERT\_PAD\_EN = 1})}: Hàm \texttt{conv\_\allowbreak upper2lower\_\allowbreak trans()} kiểm tra kích thước tối thiểu $64\text{ B}$ của chuẩn IEEE 802.3; nếu nhỏ hơn sẽ chèn \texttt{PAD} (\texttt{0x00}) và gọi lại \texttt{pack()} tính \texttt{CRC-32}. Do \texttt{PKT[0]} ($65\text{ B}$) và \texttt{PKT[1]} ($66\text{ B}$) đều vượt ngưỡng, nhánh đệm được bỏ qua với \texttt{PAD\_EN = 0} (Hình~\ref{fig:t2c_autopad}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_7_T2C_AUTOPAD.png}
+\caption{Bước T2(c): Nhánh kiểm tra chiều dài tối thiểu $64\text{ B}$ và bỏ qua tự đệm (\texttt{PAD\_EN = 0}) đối với \texttt{PKT[0]} và \texttt{PKT[1]}.}
+\label{fig:t2c_autopad}
+\end{figure}
+\FloatBarrier
+
+\noindent\textbf{(d) Chuyển mảng byte, bảo toàn \textit{metadata} và ấn định IPG}: Toàn bộ $65/66\text{ B}$ khung L2 được chép nguyên vẹn sang mảng \texttt{l2\_data[]} của giao dịch L1, kèm trọn bộ \textit{metadata} định danh nguồn (\texttt{port\_id}, \texttt{flow\_id}, \texttt{user\_id}, \texttt{PAD}, \texttt{err\_type\_e}), đồng thời gán khoảng nghỉ \texttt{IPG = 12 B} (Hình~\ref{fig:t2d_copy_ipg}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_7_T2D_COPY_META_IPG.png}
+\caption{Bước T2(d): Bảo toàn nguyên vẹn mảng dữ liệu L2, \textit{sideband metadata} nguồn gốc và ấn định khoảng nghỉ \texttt{12 B IPG} trên giao dịch L1.}
+\label{fig:t2d_copy_ipg}
+\end{figure}
+\FloatBarrier
+
+\noindent\textbf{(e) Đẩy xuống \texttt{m\_driver} và trả xác nhận bắt tay (\texttt{item\_done()})}: \texttt{l2tol1\_seq[i]} gọi \texttt{send\_request()} đẩy giao dịch L1 xuống \texttt{m\_driver.m\_gmii} rồi giữ chặn tại \texttt{wait\_for\_item\_done()} trong suốt quá trình phát khung lên dây; ngay khi hoàn tất, tín hiệu \texttt{item\_done()} được truyền ngược hai tầng lên mở khóa cho \texttt{test\_seq[i]} tạo \texttt{PKT[1]} (Hình~\ref{fig:t2e_push_ack}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_7_T2E_PUSH_ACK.png}
+\caption{Bước T2(e): Cơ chế đẩy giao dịch L1 xuống \texttt{m\_driver} và truyền phản hồi \texttt{item\_done()} hai tầng giải phóng gói kế tiếp.}
+\label{fig:t2e_push_ack}
+\end{figure}
+\FloatBarrier
+
+\noindent\textbf{Output}: Giao dịch vật lý \texttt{eth\_vip\_l1\_\allowbreak transfer} dài \textbf{73~B} + \textbf{12~B IPG} cho \texttt{PKT[0]}, và \textbf{74~B} + \textbf{12~B IPG} cho \texttt{PKT[1]}, chuyển thẳng sang \texttt{m\_driver} ở Giai đoạn~T3 (Hình~\ref{fig:mini_s5_t2_l2tol1}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.90\textwidth]{Input_picture/MINI_3_6D_T2_L2_TO_L1.png}
+\caption{Tổng hợp Giai đoạn T2 (\texttt{l2tol1\_seq[0..7]}): mở rộng khung \texttt{PKT[0]} ($65\text{ B} \to 73\text{ B} + 12\text{ B}$ IPG) và \texttt{PKT[1]} ($66\text{ B} \to 74\text{ B} + 12\text{ B}$ IPG) kèm \textit{metadata}.}
+\label{fig:mini_s5_t2_l2tol1}
+\end{figure}
+\FloatBarrier
+
+% -------------------------------------------------------------------------
+\needspace{10\baselineskip}
+\paragraph{Giai đoạn T3 -- Tuần tự hóa GMII/PCS và rẽ hai nhánh ngõ ra (\texttt{m\_driver} @ $125\text{ MHz}$).}
+\textbf{Input}: Giao dịch \texttt{eth\_vip\_l1\_\allowbreak transfer} ($73/74\text{ B} + 12\text{ B}$ IPG) đi vào \texttt{m\_gmii} đồng bộ theo xung \texttt{TXCLK\_125M}, biến đổi thành tín hiệu phần cứng và bản sao tham chiếu qua bốn khối con (tổng hợp tại Hình~\ref{fig:mini_s5_t3_gmii_pcs}):
+
+\medskip
+\noindent\textbf{(a) Phát chuỗi byte trên bus GMII bằng FSM 5 trạng thái (\texttt{m\_gmii})}: Tại mỗi cạnh lên xung $125\text{ MHz}$, \texttt{drive\_gmii\_1000m()} lái bộ ba \texttt{\{TX\_EN, TX\_ER, TXD[7:0]\}} lần lượt qua \texttt{IDLE} $\rightarrow$ \texttt{PREAMBLE} (7 chu kỳ \texttt{0x55}, truyền \texttt{origin\_trans} sang \texttt{m\_gmii.mon}) $\rightarrow$ \texttt{SFD} (1 chu kỳ \texttt{0xD5}) $\rightarrow$ \texttt{DATA} ($65/66$ chu kỳ, phát \texttt{item\_done()} tại byte cuối) $\rightarrow$ \texttt{IPG} (12 chu kỳ hạ \texttt{TX\_EN = 0}), hoàn thành phát khung \texttt{PKT[0]} lên dây (Hình~\ref{fig:t3a_gmii_fsm}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_7_T3A_GMII_FSM.png}
+\caption{Bước T3(a): Máy trạng thái phát 5 bước \texttt{drive\_gmii\_1000m()} bên trong \texttt{m\_gmii} và dạng sóng định thời bus GMII trên \texttt{PORT[0]}.}
+\label{fig:t3a_gmii_fsm}
+\end{figure}
+\FloatBarrier
+
+\noindent\textbf{(b) Thích ứng tốc độ giữa MAC và PCS (\texttt{m\_mac\_rate\_adapt})}: Do hệ thống vận hành ở tốc độ $1\text{ Gbps}$ (\texttt{PHY\_SPEED\_\allowbreak 1000M}), khối này chốt thẳng 1:1 bộ ba \texttt{\{TX\_EN, TX\_ER, TXD[7:0]\}} từ \texttt{gmii\_if} sang \texttt{mac\_rate\_adapt\_if} trên mỗi chu kỳ xung nhịp $125\text{ MHz}$ và bỏ qua cơ chế lặp byte của chế độ $100\text{M}/10\text{M}$ (Hình~\ref{fig:t3b_rate_adapt}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_7_T3B_RATE_ADAPT.png}
+\caption{Bước T3(b): Chế độ chốt thẳng 1:1 @ $125\text{ MHz}$ (\texttt{PHY\_SPEED\_1000M}) qua khối thích ứng tốc độ \texttt{m\_mac\_rate\_adapt}.}
+\label{fig:t3b_rate_adapt}
+\end{figure}
+\FloatBarrier
+
+\noindent\textbf{(c) Đóng khung mã điều khiển Clause 36 \texttt{8b+K} (\texttt{m\_pcs\_gx})}: Hàm \texttt{tx\_\allowbreak process()} thay byte Preamble đầu tiên (\texttt{0x55}) bằng ký tự mở khung \texttt{/S/} (\texttt{0xFB}, \texttt{tx\_kin = 1}), giữ nguyên $6\text{ B}$ Preamble còn lại, \texttt{SFD} và toàn bộ dữ liệu L2 với \texttt{tx\_kin = 0}, rồi đóng đuôi bằng cặp \texttt{/T/} (\texttt{0xFD}) + \texttt{/R/} (\texttt{0xF7}) trước khi phát chuỗi rỗi \texttt{/I/} (\texttt{0xBC}, \texttt{tx\_comma = 1}). Nhờ chế độ \texttt{PHY\_GX\_KI}, luồng \texttt{8b+K} đi thẳng qua cổng \texttt{force pcs0p\_rx*} vào DUT mà bỏ qua \texttt{SerDes 8b$\rightarrow$10b} (Hình~\ref{fig:t3c_pcs_8bk}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_7_T3C_PCS_8BK.png}
+\caption{Bước T3(c): Ánh xạ từng chu kỳ từ luồng GMII 8-bit sang định dạng Clause 36 \texttt{8b+K} (\texttt{/S/}, \texttt{/T/}, \texttt{/R/}, \texttt{/I/}) và cơ chế \textit{bypass SerDes}.}
+\label{fig:t3c_pcs_8bk}
+\end{figure}
+\FloatBarrier
+
+\noindent\textbf{(d) Trích mẫu bản sao tham chiếu (\texttt{m\_gmii.mon} -- \textit{TX tap})}: Bộ giám sát nội bộ \texttt{m\_gmii.mon} (\texttt{UVM\_ACTIVE}) lấy mẫu trực tiếp trên \texttt{gmii\_if.tx\_if} trong suốt thời gian \texttt{TX\_EN = 1}. Khi \texttt{TX\_EN} hạ về \texttt{0}, hàm \texttt{frame\_parser()} ghép \textit{metadata} từ \texttt{origin\_trans} rồi phát bản sao tham chiếu sang nhánh dự đoán của \texttt{scoreboard} (Hình~\ref{fig:t3d_tx_tap}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_7_T3D_TX_TAP.png}
+\caption{Bước T3(d): Rẽ nhánh trích mẫu \textit{TX tap} \texttt{m\_gmii.mon} tại \texttt{gmii\_if.tx\_if}, hợp nhất \textit{metadata} và đẩy bản sao sang \texttt{drv2scb\_fifo[0..7]}.}
+\label{fig:t3d_tx_tap}
+\end{figure}
+\FloatBarrier
+
+\noindent\textbf{Output (rẽ 2 nhánh song song hoàn toàn độc lập)}:
 \begin{itemize}
-    \item \textbf{Kích hoạt cầu L1 \& đường ống \texttt{scb}}: Tám chuỗi \texttt{l2tol1\_seq[0..7]} tự khởi chạy qua \texttt{default\_sequence} trên \texttt{m\_agent[i].m\_sequencer}; 11 phân khối \texttt{scb} phân nhánh song song 8 luồng \texttt{process\_\allowbreak transaction(0..7)}.
-    \item \textbf{Phát song song 8 cổng (\texttt{l2sw\_base\_test})}: Nâng \texttt{objection}, mở khóa \texttt{TOKEN\_STOP = 0}, cấp phát \texttt{test\_seq[0..7]} (\texttt{eth\_vip\_l2\_\allowbreak eth\_base\_seq}) và gọi \texttt{fork...\allowbreak join\_none} trên mọi cổng có \texttt{db\_get\_port\_eni(i) == 1} (Listing~\ref{lst:stage5_wait_done}).
-    \item \textbf{Vòng đối chiếu kép (Expected vs.\ Actual)}:
-    \begin{itemize}
-        \item \textit{Expected Path}: Nhánh \texttt{m\_gmii.mon} trích mẫu khung phát (vòng $P[i] \rightarrow P[(i+1)\bmod 8]$, $2$ khung/cổng = $16$ khung) qua 8 tầng \texttt{scb} (\texttt{cle\_ig\_sb} đổi làn Unicast \texttt{ipid $\rightarrow$ opid}) vào \texttt{end\_sb.\allowbreak scb\_u\_\allowbreak fifo[user\_id*8 + opid]}.
-        \item \textit{Actual Path}: Khung vật lý qua \texttt{force pcs00..07} $\rightarrow$ \texttt{il2sw\_core} (\texttt{u\_port} $\rightarrow$ \texttt{u\_plut} $\rightarrow$ \texttt{u\_pbuf} $\rightarrow$ \texttt{u\_pedi} $\rightarrow$ \texttt{u\_port}) $\rightarrow$ \texttt{m\_monitor} $\rightarrow$ \texttt{mon\_if\_sb} $\rightarrow$ \texttt{cle\_dut\_eg\_sb} $\rightarrow$ \texttt{end\_sb}, đạt khớp 16/16 khung ($\Delta t \approx 5{,}0\ \mu\text{s}$).
-    \end{itemize}
+    \item \textit{Nhánh phần cứng bơm vào DUT}: Cầu nối \texttt{l2sw\_top\_\allowbreak if\_conn} dùng lệnh \texttt{force} đưa trực tiếp bốn tín hiệu \texttt{\{tx\_clk, tx\_din, tx\_kin, tx\_comma\}} của từng port \texttt{p} vào chân thu \texttt{pcs0p\_rx*} của lõi \texttt{il2sw\_core.u\_port} (\texttt{RxGMAC}, \texttt{vport 8..15}) bước vào Giai đoạn~A1.
+    \item \textit{Nhánh tham chiếu sang \texttt{scoreboard}}: Bản sao \texttt{eth\_vip\_l1\_\allowbreak transfer} từ \texttt{m\_gmii.mon} qua \texttt{m\_driver.\allowbreak item\_collected\_port} vào \texttt{scb.drv\_if\_sb.\allowbreak drv2scb\_fifo[0..7]}, kích hoạt tuyến \textit{Expected Path} (Hình~\ref{fig:mini_s5_t3_gmii_pcs}).
 \end{itemize}
 
-% -------------------------------------------------------------------------
-\subsection{Completion Synchronization, Shutdown and Reporting (\texttt{wait\_test\_done} \& \texttt{report\_phase})}\label{subsec:stage5_report}
-
-Do \texttt{test\_seq[0..7]} chạy bất đồng bộ bằng \texttt{fork...\allowbreak join\_none}, \texttt{l2sw\_base\_test} đồng bộ kết thúc qua \texttt{wait\_test\_done()} (\texttt{wait\_tx\_done()} song song \texttt{wait\_rx\_done()}) trước khi sang \texttt{shutdown\_phase} và \texttt{report\_phase} (Hình~\ref{fig:mini_wait_done}, Listing~\ref{lst:stage5_wait_done}):
-
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.90\textwidth]{Input_picture/MINI_3_6_WAIT_DONE_FLOW.png}
-\caption{Luồng đồng bộ kết thúc \texttt{wait\_test\_done()} tại Giai đoạn 5: Vòng quét $20\ \mu\text{s}$, cổng thoát sạch 3 điều kiện, bộ giám sát chống treo (Stall Watchdog) và tổng kết \texttt{report\_phase()}.}
-\label{fig:mini_wait_done}
+\includegraphics[width=0.90\textwidth]{Input_picture/MINI_3_6E_T3_GMII_PCS_TX.png}
+\caption{Tổng hợp Giai đoạn T3 (\texttt{m\_driver} @ $125\text{ MHz}$): biến đổi theo chu kỳ từ GMII sang Clause 36 \texttt{8b+K}, trình tự phát \texttt{PKT[0]}--\texttt{IPG}--\texttt{PKT[1]} và nhánh \textit{TX tap}.}
+\label{fig:mini_s5_t3_gmii_pcs}
 \end{figure}
+\FloatBarrier
 
-\begin{itemize}
-    \item \textbf{Đầu vào}: Cờ hoàn tất phát \texttt{evip\_trf\_cfg.\allowbreak transmit\_done()}, bộ đếm \texttt{tx\_cnt}, cùng hai bộ đếm \texttt{rx\_cnt}/\texttt{scb\_cnt} từ \texttt{end\_sb} quét theo chu kỳ \texttt{cfg\_scan\_timer = 20 us}.
-    \item \textbf{Hành vi -- Đồng bộ TX \& Cổng thoát 3 điều kiện}: \texttt{wait\_tx\_done()} khóa lại \texttt{TOKEN\_STOP = 1} và in \texttt{show\_tx\_cnts()} khi phát hết gói; \texttt{wait\_rx\_done()} (bật khi \texttt{wait\_rx\_done\_enable = 1}) chỉ thoát sạch và hạ \texttt{objection} ($1.129.162\text{ ns}$) khi thỏa đồng thời \texttt{(rx\_cnt >= tx\_cnt) \&\& \allowbreak tx\_done \&\& \allowbreak (rx\_cnt >= scb\_cnt)}.
-    \item \textbf{Hành vi -- Bộ giám sát chống treo (Stall Watchdog)}: Tăng \texttt{timeout\_cnt} mỗi chu kỳ \texttt{rx\_cnt} đứng yên; vượt $5$ chu kỳ xuất \texttt{uvm\_warning}, vượt \texttt{cfg\_timeout\_cnt\_max} ($6$ trên \texttt{l2sw\_x8ports\_test}, mặc định $10$) báo \texttt{uvm\_error} và ép thoát.
-    \item \textbf{Đầu ra -- Shutdown \& Báo cáo ($1.129.165\text{ ns}$)}: Đi qua \texttt{post\_main}/\allowbreak\texttt{pre\_shutdown}/\allowbreak\texttt{shutdown\_phase} (\texttt{check\_enable = 0} bỏ qua \texttt{dut\_chk\_seq}), sau đó \texttt{report\_phase()} chạy \textit{Bottom-Up}: in \texttt{evip\_trf\_cfg}, chạy \texttt{l2sw\_scb::\allowbreak report()} (\texttt{flush\_fifos()} báo \texttt{uvm\_error} nếu còn gói tồn + \texttt{report2string()}), cuối cùng \texttt{uvm\_report\_server::\allowbreak print()} chốt \texttt{TEST RESULT: PASSED} trước \texttt{\$finish}.
-\end{itemize}
-
-\begin{lstlisting}[language=SystemVerilog, caption={Khởi chạy song song \texttt{test\_seq[0..7]} và cơ chế đồng bộ kết thúc ba điều kiện tại \texttt{l2sw\_base\_test.sv}.}, label={lst:stage5_wait_done}]
-// Traffic launch & completion sync (l2sw_base_test.sv)
-task main_phase(uvm_phase phase);
-  phase.raise_objection(this);
-  env.evip.l2_env.m_scheduler.TOKEN_STOP = 0; // Release tokens
-  test_seq = new[evip_glb_cfg.num_ports];
-  for (int i = 0; i < evip_glb_cfg.num_ports; i++) begin
-    if (evip_trf_cfg.db_get_port_eni(i) == 1) begin
-      test_seq[i] = TEST_SEQ::type_id::create(
-          $sformatf("test_seq[%0d]", i));
-      test_seq[i].port_id = i;
-      fork
-        automatic int p = i;
-        test_seq[p].start(env.evip.l2_env.m_sequencer[p]);
-      join_none
-    end
-  end
-  wait_test_done(); // Wait TX + RX completion & stall watchdog
-  phase.drop_objection(this);
-endtask
-
-task wait_rx_done();
-  int rx_cnt, scb_cnt, tx_cnt, pre_rx_cnt = 0;
-  int timeout_cnt = 0;
-  bit tx_done = 0, done = 0;
-  while (!done) begin
-    #(cfg_scan_timer * 1ns); // Default 20,000 ns (20 us)
-    tx_cnt  = evip_trf_cfg.sum_pkt_cnt();
-    tx_done = evip_trf_cfg.transmit_done();
-    rx_cnt  = env.scb.end_sb.sum_mon_pkt_cnt();
-    scb_cnt = env.scb.end_sb.sum_scb_pkt_cnt();
-    if ((rx_cnt >= tx_cnt) && tx_done && (rx_cnt >= scb_cnt))
-      done = 1;
-    else if (rx_cnt == pre_rx_cnt) begin
-      timeout_cnt++;
-      if (timeout_cnt > 5)
-        `uvm_warning("TEST", "RX packet count stalled (>5 intervals)")
-      if (timeout_cnt > cfg_timeout_cnt_max) begin // 6 in x8ports
-        `uvm_error("TEST", "TIMEOUT waiting for RX packets")
-        done = 1;
-      end
-    end else timeout_cnt = 0;
-    pre_rx_cnt = rx_cnt;
-  end
-endtask
-\end{lstlisting}
-
-% =========================================================================
-% 3.7 DETAILED COMPONENT ARCHITECTURE (COMPONENT ZOOM-IN)
-% =========================================================================
-\section{Detailed Component Architecture (Component Zoom-In)}\label{sec:zoom_in}
-
-Mục này bóc tách đường dữ liệu nội tại của bốn phân hệ cốt lõi: \texttt{evip}, mặt phẳng điều khiển \texttt{RGM}--\texttt{eup\_agent}, mô hình tham chiếu 11 tầng \texttt{scb} và hạ tầng phụ trợ.
-
-% -------------------------------------------------------------------------
-\subsection{Ethernet Verification IP (\texttt{evip : eth\_vip\_env})}\label{sec:zoom_evip}
-
-Khối \texttt{evip} cung cấp 8 kênh Ethernet song công chế độ \texttt{PHY\_GX\_KI} / \texttt{PHY\_1000BASE\_X} / \texttt{PHY\_SPEED\_1000M}, tách biệt Tầng~2 (\texttt{l2\_env}) và Tầng~1 (\texttt{m\_agent[0..7]}) như minh họa tại Hình~\ref{fig:l2sw_zoom_evip}.
-
-\begin{figure}[htbp]
+\begin{table}[htb]
 \centering
-\includegraphics[width=0.95\textwidth]{Input_picture/PIC6_ZOOM_EVIP.png}
-\caption{Sơ đồ khối tổng quan của Ethernet Verification IP (\texttt{evip : eth\_vip\_env}), tách biệt Tầng~2 (\texttt{l2\_env}) và Tầng~1 (\texttt{m\_agent[0..7]} nhánh \texttt{PHY\_GX\_KI}); chi tiết đường dữ liệu chuỗi gói, lập lịch token và đường ống TX/RX được bóc tách tại Hình~\ref{fig:mini_seq_datapath}, Hình~\ref{fig:mini_evip_sched} và Hình~\ref{fig:mini_evip_phy}.}
-\label{fig:l2sw_zoom_evip}
-\end{figure}
-
-\begin{enumerate}
-    \item \textbf{Đường dữ liệu chuỗi gói \texttt{test\_seq[i]} $\rightarrow$ \texttt{l2tol1\_seq[i]} (Sequence Packet Datapath)}:
-    Luồng biến đổi khung từ cấu hình và quyền phát tín dụng sang khung dây vật lý 73~B được minh họa tại Hình~\ref{fig:mini_seq_datapath}:
-    \begin{figure}[htbp]
-    \centering
-    \includegraphics[width=0.90\textwidth]{Input_picture/MINI_3_1A_SEQ_DATAPATH.png}
-    \caption{Đường dữ liệu chuỗi gói \texttt{evip}: \texttt{evip\_pkt/trf\_cfg} và tín dụng \texttt{m\_scheduler} $\to$ \texttt{test\_seq[i].\allowbreak make\_packet()} ($65\text{ B}$ L2) $\to$ \texttt{l2tol1\_seq[i].\allowbreak conv\_upper2lower\_\allowbreak trans()} $\to$ \texttt{m\_driver} ($73\text{ B}$ L1 + $12\text{ B}$ IPG).}
-    \label{fig:mini_seq_datapath}
-    \end{figure}
-    \begin{itemize}
-        \item \textbf{Đầu vào}: Hồ sơ khung từ \texttt{evip\_pkt/\allowbreak trf\_cfg} và bộ ba \texttt{(port, flow, user)} do \texttt{m\_scheduler.\allowbreak srch\_traffic\_\allowbreak sched\_port()} cấp phát (nếu thiếu tín dụng, \texttt{test\_seq[i]} ngủ tại \texttt{wait\_till\_\allowbreak credit\_\allowbreak increased()} chờ \texttt{@E\_CREDIT\_\allowbreak INCREASED}, \texttt{port\_gen\_done} hoặc $50\ \mu\text{s}$).
-        \item \textbf{Đóng gói L2 \& trừ token (\texttt{test\_seq[i]})}: Thực thi \texttt{wait\_for\_grant()} $\rightarrow$ \texttt{make\_packet()} (nạp \texttt{MAC DA/SA}, \texttt{VLAN1/2}, chữ ký 16-bit big-endian \texttt{l2\_pkt\_id} tại offset~0 của payload, dữ liệu và \texttt{CRC-32} \texttt{0x04C11DB7}) $\rightarrow$ \texttt{send\_request()} $\rightarrow$ \texttt{wait\_for\_\allowbreak item\_done()}/\texttt{get\_response()}; kế tiếp \texttt{trf\_db\_update()} trừ byte ở cả 3 bậc token và giảm \texttt{user\_trans\_cnt}.
-        \item \textbf{Chuyển đổi L2 $\rightarrow$ L1 (\texttt{l2tol1\_seq[i]})}: Kéo \texttt{eth\_vip\_l2\_\allowbreak generic\_pkt} (ví dụ $65\text{ B}$ L2) qua ống \texttt{m\_sequencer[i]}, gọi \texttt{conv\_upper2lower\_\allowbreak trans()} tự đệm \texttt{0x00} + tính lại FCS nếu $< 64\text{ B}$ (\texttt{INSERT\_PAD\_EN = 1}), gắn $7\text{ B}$ Preamble (\texttt{0x55}) + $1\text{ B}$ SFD (\texttt{0xD5}) và ấn định \texttt{IPG\_DEFAULT = 12 B}.
-        \item \textbf{Đầu ra}: Giao dịch \texttt{eth\_vip\_l1\_transfer} ($73\text{ B}$ khung dây + $12\text{ B}$ IPG) đẩy vào \texttt{m\_driver.m\_gmii} ở $125\text{ MHz}$ trên 8 làn độc lập (khối mở rộng \texttt{m\_client} tắt ở \texttt{x8ports}).
-    \end{itemize}
-
-    \item \textbf{Bộ lập lịch thùng token 3 bậc (\texttt{m\_scheduler : eth\_vip\_l2\_scheduler})}:
-    Cơ chế nạp tín dụng từ dưới lên và phân xử từ trên xuống được thể hiện tại Hình~\ref{fig:mini_evip_sched}:
-    \begin{figure}[htbp]
-    \centering
-    \includegraphics[width=0.90\textwidth]{Input_picture/MINI_3_1_EVIP_SCHED.png}
-    \caption{Chi tiết cơ chế lập lịch thùng token 3 bậc (\texttt{m\_scheduler}): Nạp tín dụng từ dưới lên theo xung $800\text{ ns}$ (xanh lục) và phân xử xoay vòng từ trên xuống kèm trừ byte lưu lượng (xanh dương).}
-    \label{fig:mini_evip_sched}
-    \end{figure}
-    \begin{itemize}
-        \item \textbf{Đầu vào}: Xung \texttt{TOKEN\_UD\_PULSE} từ \texttt{evip\_misc\_if} mỗi $100$ chu kỳ $125\text{ MHz}$ ($800\text{ ns}$), đóng/mở bằng cờ \texttt{TOKEN\_STOP}.
-        \item \textbf{Nạp từ dưới lên (\texttt{User} $\rightarrow$ \texttt{Flow} $\rightarrow$ \texttt{Port})}: Tích lũy phần dư không mất mát (\texttt{accum\_rate \% 125\_000\_000}, \texttt{accum\_bit \% 8}); \textit{User} (\texttt{20k/30k B}) bật \texttt{u2f\_ready}; \textit{Flow} (\texttt{20k/40k B}) chạy \textbf{CBS FSM} 2 trạng thái (\texttt{IDLE} $\leftrightarrow$ \texttt{TRANSMIT} theo \texttt{MIN + flow\_cbs}) bật \texttt{f2p\_ready}; \textit{Port} (\texttt{20k/50k B}, bỏ qua khi Pause) phát \texttt{->E\_CREDIT\_\allowbreak INCREASED}.
-        \item \textbf{Đầu ra -- Phân xử từ trên xuống}: \texttt{srch\_traffic\_\allowbreak sched\_port()} quét xoay vòng \texttt{Port} $\rightarrow$ \texttt{Flow} $\rightarrow$ \texttt{User} và đặt \texttt{port\_\allowbreak gen\_done[p] = 1} khi hết user chờ phát.
-    \end{itemize}
-
-    \item \textbf{Đường ống vật lý song công Tầng~1 (\texttt{m\_agent[0..7]}, nhánh \texttt{PHY\_GX\_KI})}:
-    Hình~\ref{fig:mini_evip_phy} bóc tách khối tạo xung đồng bộ, nhánh trích mẫu TX \texttt{m\_gmii.mon} và đường RX bỏ qua giải mã 10b$\rightarrow$8b:
-    \begin{figure}[htbp]
-    \centering
-    \includegraphics[width=0.90\textwidth]{Input_picture/MINI_3_2_EVIP_PHY.png}
-    \caption{Chi tiết đường ống TX/RX song công bên trong \texttt{m\_agent[i]} (\texttt{PHY\_GX\_KI}), nhánh trích mẫu tham chiếu \texttt{m\_gmii.mon} và khối chia xung đồng bộ \texttt{m\_clkgen}.}
-    \label{fig:mini_evip_phy}
-    \end{figure}
-    \begin{itemize}
-        \item \textbf{Xung nhịp đồng bộ (\texttt{m\_clkgen})}: Khởi tạo \texttt{clk\_mdi\_gen} $1.250\text{ MHz}$ ($800\text{ ps}$) rồi chia 10 qua \texttt{gen\_sync\_clk\_125m()} sang \texttt{TXCLK\_125M} $125\text{ MHz}$ ($8.000\text{ ps}$) đồng pha tuyệt đối.
-        \item \textbf{Nhánh phát (\texttt{m\_driver} -- 4 khối \texttt{m\_gmii}, \texttt{m\_mac\_rate\_adapt}, \texttt{m\_pcs\_gx}, stub \texttt{m\_sgmii})}: \texttt{m\_gmii} chạy FSM \texttt{IDLE $\rightarrow$ PREAMBLE $\rightarrow$ SFD $\rightarrow$ DATA $\rightarrow$ IPG} ở $125\text{ MHz}$; nhánh trích mẫu \textbf{\texttt{m\_gmii.mon}} (\texttt{is\_tx\_active = UVM\_ACTIVE} trên \texttt{gmii\_if.tx\_if}) sao chép siêu dữ liệu \texttt{origin\_trans} (\texttt{port/flow/user\_id}, \texttt{PAD}) và phát \texttt{m\_driver.\allowbreak item\_collected\_port} cuối khung; \texttt{m\_mac\_rate\_adapt} chốt 1:1 ở $1000\text{M}$.
-        \item \textbf{Lớp PCS song công (\texttt{m\_pcs\_gx}, IEEE 802.3 Clause 36)}: Chiều TX phát \texttt{/I/}, \texttt{/S/} (\texttt{K27.7}), dữ liệu, \texttt{/T/} (\texttt{K29.7}), \texttt{/R/} (\texttt{K23.7}) lên \texttt{pcs\_gx\_if}; chiều RX tại \texttt{PHY\_GX\_KI} \textbf{bỏ qua tường minh bước giải mã 10b$\rightarrow$8b} (\texttt{rx\_decode/\allowbreak monitor\_process}) do \texttt{rx\_dout/kout} đã ở dạng 8b+K, chạy thẳng \texttt{synchronization\_\allowbreak process()} + \texttt{rx\_process()} (đường ống 2 chu kỳ, thay \texttt{/S/} $\rightarrow$ \texttt{0x55}).
-        \item \textbf{Nhánh thu thụ động (\texttt{m\_monitor})}: \texttt{m\_mac\_rate\_adapt} chuyển tiếp \texttt{RX\_*} sang \texttt{m\_gmii} (\texttt{is\_tx\_active = UVM\_PASSIVE}), lấy mẫu \texttt{\{DV, ER, D\}} cạnh xuống \texttt{RX\_CLK}, gọi \texttt{frame\_parser()} bóc Preamble/SFD, kiểm tra độ dài $64\text{--}16.000\text{ B}$, IPG và CRC-32 trước khi đẩy qua \texttt{m\_monitor.\allowbreak item\_collected\_port}.
-    \end{itemize}
-\end{enumerate}
-
-% -------------------------------------------------------------------------
-\subsection{Register Model (\texttt{RGM}), User Frontdoors and CPU Bus Agent (\texttt{eup\_agent})}\label{sec:zoom_rgm_eup}
-
-Mặt phẳng điều khiển kết nối mô hình thanh ghi \texttt{model} (\textbf{67.828 CSRs} trên \textbf{7 submaps} trong \texttt{l2sw\_top\_rgm\_pkg.sv}; độ rộng tối đa $256\text{ b}$, \texttt{UVM\_BIG\_ENDIAN}, \texttt{byte\_addressing = 0}, bật \texttt{set\_auto\_predict(1)}, hỗ trợ \texttt{\_constraint\_mode()} để tùy biến khi \texttt{randomize()}) với lõi \texttt{il2sw\_core} qua cầu \texttt{ip1020} trên bus 16-bit MPC8323 (Hình~\ref{fig:l2sw_zoom_rgm_eup}, Bảng~\ref{tab:zoom_rgm_submaps}).
-
-\begin{figure}[htbp]
-\centering
-\includegraphics[width=0.95\textwidth]{Input_picture/PIC7_ZOOM_RGM_EUP.png}
-\caption{Sơ đồ khối tổng quan mặt phẳng điều khiển (\texttt{RGM}, \texttt{User Frontdoors}, \texttt{eup\_agent} và cầu CPU \texttt{ip1020}); luồng 3 đường truy xuất và giao thức chốt thanh ghi rộng--tách bus 16-bit được bóc tách tại Hình~\ref{fig:mini_rgm_3paths} và Hình~\ref{fig:mini_rgm_frontdoor}.}
-\label{fig:l2sw_zoom_rgm_eup}
-\end{figure}
-
-Toàn bộ $1.057$ thao tác CSR từ \texttt{dut\_cfg\_seq} phân nhánh qua \textbf{3 đường truy xuất} và cùng hội tụ tại \texttt{eup\_mpc8323\_driver} thành $1.172$ giao dịch EUP 32-bit ($2.344$ chu kỳ bus 16-bit @ $50\text{ MHz}$) như minh họa tại Hình~\ref{fig:mini_rgm_3paths}:
-
-\begin{figure}[htbp]
-\centering
-\includegraphics[width=0.90\textwidth]{Input_picture/MINI_3_3A_RGM_3PATHS.png}
-\caption{Đường dữ liệu mặt phẳng điều khiển 3 nhánh: $1.057$ thao tác CSR từ \texttt{dut\_cfg\_seq} đi qua RAL $\le 32\text{ b}$ (\texttt{reg2eup}), Frontdoor rộng $46\text{--}256\text{ b}$ (\texttt{buff\_fd}/\texttt{edit\_fd}) và nhánh thô \texttt{SV\_WR32/RD32} hội tụ thành $1.172$ EUP / $2.344 \times 16\text{ b}$ tới \texttt{ip1020} $\to$ \texttt{il2sw\_core}.}
-\label{fig:mini_rgm_3paths}
-\end{figure}
-
-\begin{enumerate}
-    \item \textbf{Đường 1 -- RAL chuẩn $\le 32\text{ b}$ (\texttt{eup\_\allowbreak reg2eup\_\allowbreak adapter})}: Bật \texttt{provides\_responses = 1}; \texttt{reg2bus()} kiểm tra \texttt{rw.n\_bits <= 32} (lỗi \texttt{SIZE\_ERR} nếu vượt), đóng gói địa chỉ từ 24 b + mảng byte little-endian vào \texttt{eup\_transfer}; \texttt{bus2reg()} ghép ngược về \texttt{rw.data} (\texttt{UVM\_IS\_OK}).
-    \item \textbf{Đường 2 -- \texttt{User Frontdoor} thanh ghi rộng ($> 32\text{ b}$)}: Bỏ qua \texttt{reg2eup}, chia lát 32 b qua thanh ghi đệm phần cứng và gọi thẳng \texttt{eup.ehost.WR32/RD32} (chi tiết tại Hình~\ref{fig:mini_rgm_frontdoor}).
-    \item \textbf{Đường 3 -- Nhánh thô \texttt{eup.ehost} (\texttt{eup\_ehost\_seq})}: Chuỗi nền thường trú (\texttt{while(1) \#100}) dùng \texttt{semaphore sem\_eup} tuần tự hóa \texttt{WR32/RD32/WR16/RD16} bỏ qua RGM/mirror (phục vụ hai Frontdoor và \texttt{SV\_WR32}/\texttt{RD32} như \texttt{lkup\_wr\_pcp\_decode()}).
-\end{enumerate}
-
-\begin{figure}[htbp]
-\centering
-\includegraphics[width=0.90\textwidth]{Input_picture/MINI_3_3_RGM_FRONTDOOR.png}
-\caption{Chi tiết giao thức \texttt{User Frontdoor} (ghi MSB-first, đọc Target-first qua thanh ghi đệm \texttt{wr/rdhold}) và cơ chế tách hai chu kỳ bus 16-bit Big-Endian trên \texttt{eup\_mpc8323\_driver} $\rightarrow$ cầu \texttt{ip1020}.}
-\label{fig:mini_rgm_frontdoor}
-\end{figure}
-
-\begin{itemize}
-    \item \textbf{\texttt{buff\_fd} ($46\text{--}256\text{ b}$)}: Gắn cho \textbf{31 CSR/mảng \texttt{BUFF}} (như \texttt{cpuwr\_data\_pen} 256 b, \texttt{plcstg0/1ctrl\_pen} 128 b, \texttt{schlctrl\_pen} 80 b, \texttt{intmemint\_pen}/\allowbreak\texttt{shpctrl\_pen} 64 b) qua \texttt{wrhold0..6\_pen} (\texttt{'h400020..26}) và \texttt{rdhold0..6\_pen} (\texttt{'h400028..2e}): \textit{ghi MSB-first} (nạp lát cao rồi ghi \texttt{[31:0]} vào đích \texttt{R} để chốt nguyên tử), \textit{đọc Target-first} (đọc \texttt{R} trước để chốt \texttt{rdhold}).
-    \item \textbf{\texttt{edit\_fd} ($\le 128\text{ b}$)}: Chỉ gắn khi \texttt{edit} ở \texttt{UVM\_ACTIVE} (bỏ qua ở \texttt{x8ports}) cho \textbf{4 mảng 64 b} (\texttt{upen\_\{sectiontb,\allowbreak vlantable,\allowbreak efpqos,\allowbreak qosprfile\}\_reg}) dùng chung \texttt{upen\_holdreg1..3} (\texttt{'h780000..02}) theo cùng quy trình.
-    \item \textbf{Tách bus 2$\times$16 b (\texttt{eup\_mpc8323\_driver} $\rightarrow$ \texttt{ip1020})}: Tách 1 lệnh 32 b tại \texttt{addr} thành Chu kỳ~1 \texttt{\{addr, 2'b00\}} (\texttt{data[31:16]}) và Chu kỳ~2 \texttt{\{addr, 2'b10\}} (\texttt{data[15:0]}); giữ \texttt{LALE = 1} suốt $4$ chu kỳ \texttt{LCLK} ($50\text{ MHz}$), kéo \texttt{LCS\_N = 0} kèm \texttt{LOE\_N}/\texttt{LBCTL} (đọc) hoặc \texttt{LWE\_N} (ghi -- \texttt{.CPU\_WE\_N} không nối trên \texttt{L2SW8G} nên \texttt{ip1020} giải mã bằng \texttt{LCS\_N}/\texttt{LOE\_N}), chờ \texttt{TA} (đồng bộ 2 tầng từ \texttt{CPU\_TA\_N}), bảo vệ \texttt{TIMEOUT = 2.000} chu kỳ (\texttt{EUP\_AC\_TIMEOUT}, trả \texttt{16'hCAFE}).
-\end{itemize}
-
-\begin{table}[htbp]
-\centering
-\caption{Bố cục 7 bản đồ thanh ghi con (\textit{submaps}) trong \texttt{RGM} và cơ chế truy xuất tương ứng.}
-\label{tab:zoom_rgm_submaps}
-\setlength{\tabcolsep}{4pt}
-\renewcommand{\arraystretch}{1.20}
-\footnotesize
-\begin{tabular}{|>{\raggedright\arraybackslash}p{2.2cm}|>{\raggedright\arraybackslash}p{3.8cm}|>{\raggedright\arraybackslash}p{2.4cm}|>{\raggedright\arraybackslash}p{7.4cm}|}
-\hline
-\textbf{Sub-Block} & \textbf{Lớp gốc $\rightarrow$ Ghi đè} & \textbf{Offset / Độ rộng} & \textbf{Đường truy xuất và vai trò trong \texttt{l2sw\_x8ports\_test}} \\ \hline
-\texttt{glbl} & \texttt{L2SW\_GLBL\_block} $\rightarrow$ \texttt{l2sw\_base\_glbl\_csr} & \texttt{'h0} / 4 B (32 b) & Đường 1 (\texttt{reg2eup}); thanh ghi cấu hình toàn cục chip (\texttt{ACTIVE}). \\ \hline
-\texttt{gmac} & \texttt{L2SW\_GMAC\_block} & \texttt{'h80000} / 4 B (32 b) & Đường 1 (\texttt{reg2eup}); bật \texttt{upen\_txen}, \texttt{upen\_rxen}, \texttt{upen\_txfcsen = 8'hFF}. \\ \hline
-\texttt{ethgen}, \texttt{ethmon} & \texttt{L2SW\_ETHGEN/\allowbreak ETHMON\_\allowbreak block} & \texttt{'h80400}, \texttt{'h81000} / 4 B & Đường 1 (\texttt{reg2eup}); bộ đếm giám sát cổng (\texttt{ethmon ACTIVE}, \texttt{ethgen PASSIVE}). \\ \hline
-\texttt{lkup} & \texttt{L2SW\_LKUP\_block} $\rightarrow$ \texttt{l2sw\_base\_lkup\_csr} & \texttt{'h100000} / 4 B (32 b) & Đường 1 (\texttt{reg2eup}) \& Đường 3 (\texttt{SV\_WR32} cho \texttt{pcp\_decode}); bảng DDR MAC (\texttt{keymsb[10:0]}/\texttt{keylsb[31:0]}), EFP, FEFP, GID, HDL2. \\ \hline
-\texttt{buff} & \texttt{L2SW\_BUFF\_block} $\rightarrow$ \texttt{l2sw\_base\_buff\_csr} & \texttt{'h400000} / 32 B ($\le 256$ b) & Đường 1 ($\le 32$ b) \& Đường 2 (\texttt{buff\_fd} qua \texttt{wr/rdhold0..6\_pen} cho 31 CSR rộng 46--256 b). \\ \hline
-\texttt{edit} & \texttt{L2SW\_EDIT\_block} $\rightarrow$ \texttt{l2sw\_base\_edit\_csr} & \texttt{'h780000} / 16 B ($\le 128$ b) & Đường 1 ($\le 32$ b) \& Đường 2 (\texttt{edit\_fd} qua \texttt{upen\_holdreg1..3} cho 4 mảng 64 b, chỉ gắn khi \texttt{UVM\_ACTIVE}); \texttt{PASSIVE} ở \texttt{x8ports}. \\ \hline
-\end{tabular}
-\end{table}
-
-% -------------------------------------------------------------------------
-\subsection{Multi-Stage Reference Model and Scoreboard (\texttt{scb : l2sw\_scb})}\label{sec:zoom_scb}
-
-Khối \texttt{scb : l2sw\_scb} ghép \textbf{mô hình tham chiếu 8 tầng} (nhánh TX) với \textbf{nhánh thu DUT 2 tầng} (nhánh RX) hội tụ tại \texttt{end\_sb} (Hình~\ref{fig:l2sw_zoom_scb}, Bảng~\ref{tab:zoom_scb_stages}). Cả 11 phân khối kế thừa \texttt{l2sw\_base\_scb} (tự chạy 8 luồng \texttt{process\_\allowbreak transaction(0..7)}) và luân chuyển \texttt{l2sw\_sb\_transaction} (bọc \texttt{SB\_L2\_TRANS = eth\_vip\_l2\_eth\_pkt}, \texttt{user\_info}, \texttt{flow\_info}, \texttt{tracing\_id\_str}).
-
-\begin{figure}[htbp]
-\centering
-\includegraphics[width=0.95\textwidth]{Input_picture/PIC8_ZOOM_SCB.png}
-\caption{Sơ đồ khối tổng quan của Reference Model và Scoreboard (\texttt{scb : l2sw\_scb}), gồm đường ống dự đoán 8 tầng, nhánh thu thực tế DUT 2 tầng và bộ đối chiếu \texttt{end\_sb}; cơ chế chuyển làn \texttt{cle\_ig\_sb}/\texttt{swf\_sb} và thuật toán so khớp 64 FIFO được bóc tách tại Hình~\ref{fig:mini_scb_switch_qm} và Hình~\ref{fig:mini_scb_endsb}.}
-\label{fig:l2sw_zoom_scb}
-\end{figure}
-
-\begin{table}[tbp]
-\centering
-\caption{Tổng hợp đầy đủ 11 phân khối Scoreboard và bộ quản lý hàng đợi \texttt{swf\_qm\_sb[0..7]} trong \texttt{l2sw\_scb}.}
-\label{tab:zoom_scb_stages}
+\caption{Tóm lược chuỗi biến đổi dữ liệu trên luồng phát TX (\textit{Stimulus Path}) minh họa trên gói \texttt{PKT[0]} (\texttt{PORT[0]} $\rightarrow$ \texttt{PORT[1]}).}
+\label{tab:stage5_tx_stages}
 \setlength{\tabcolsep}{4pt}
 \renewcommand{\arraystretch}{1.18}
 \footnotesize
-\begin{tabular}{|>{\raggedright\arraybackslash}p{2.75cm}|>{\raggedright\arraybackslash}p{3.00cm}|>{\raggedright\arraybackslash}p{2.45cm}|>{\raggedright\arraybackslash}p{7.60cm}|}
+\begin{tabular}{|>{\raggedright\arraybackslash}p{2.55cm}|>{\raggedright\arraybackslash}p{2.85cm}|>{\raggedright\arraybackslash}p{4.45cm}|>{\raggedright\arraybackslash}p{2.85cm}|>{\raggedright\arraybackslash}p{3.10cm}|}
 \hline
-\textbf{Phân khối (Thứ tự)} & \textbf{Chuyển đổi kiểu giao dịch} & \textbf{FIFO / Làn cổng} & \textbf{Chức năng xử lý chính} \\ \hline
-\texttt{1. drv\_if\_sb} (\texttt{l2sw\_drv\_\allowbreak if\_scb}) & \texttt{eth\_vip\_l1\_\allowbreak transfer} $\rightarrow$ \texttt{SB\_L2\_TRANS} & \texttt{drv2scb\_fifo} ($\infty$) / \texttt{ipid} & Nhận bản sao TX từ \texttt{m\_gmii.mon}; gọi \texttt{unpack()} hai lần để tách \texttt{VLAN}, \texttt{l2\_pkt\_id} và \texttt{fcs}; gắn \texttt{tracing\_id\_str}. \\ \hline
-\texttt{2. mac\_sb} (\texttt{l2sw\_mac\_scb}) & \texttt{SB\_L2\_TRANS} $\rightarrow$ \texttt{SB\_L2\_TRANS} & \texttt{fifo[0..7]} (10) / \texttt{ipid} & Tầng chuyển tiếp thẳng (móc mở rộng kiểm tra lỗi Rx MAC). \\ \hline
-\texttt{3. clas\_ig\_sb} (\texttt{l2sw\_clas\_\allowbreak ingress\_scb}) & \texttt{SB\_L2\_TRANS} $\rightarrow$ \texttt{l2sw\_sb\_\allowbreak transaction} & \texttt{fifo[0..7]} (10) / \texttt{ipid} & Bọc khung L2 vào \texttt{o\_trans.l2\_pkt} và nối tiếp chuỗi truy vết \texttt{tracing\_id\_str}. \\ \hline
-\texttt{4. lkup\_sb} (\texttt{l2sw\_lkup\_scb}) & \texttt{l2sw\_sb\_trans} $\rightarrow$ \texttt{l2sw\_sb\_trans} & \texttt{fifo[0..7]} (10) / \texttt{ipid} & Nạp \texttt{user\_info}/\texttt{flow\_info} từ \texttt{allcfg.\allowbreak dut\_cfg\_seq}; áp dụng bộ lọc chấp nhận VLAN/EFP đầu vào (drop nếu sai luật); giữ nguyên làn \texttt{ipid}. \\ \hline
-\texttt{5. cle\_ig\_sb} (\texttt{l2sw\_cle\_\allowbreak ingress\_scb}) & \texttt{l2sw\_sb\_trans} $\rightarrow$ \texttt{l2sw\_sb\_trans} & \texttt{fifo[0..7]} (10) / \textbf{\texttt{ipid $\rightarrow$ opid}} & Loại khung điều khiển L2CP/ARP/SLOW\_PROT (\texttt{uvm\_error}); thực hiện \textbf{đổi làn Unicast \texttt{ipid $\rightarrow$ opid}}, đồng thời giữ khung \texttt{mcast\_mac\_en} trên \texttt{ipid}. \\ \hline
-\texttt{6. swf\_sb} + \texttt{swf\_qm\_\allowbreak sb[0..7]} & \texttt{l2sw\_sb\_trans} $\rightarrow$ \texttt{l2sw\_sb\_trans} & \texttt{fifo[0..7]}(10), 64 \texttt{q\_fifo}(10), \texttt{swf\_fifo}(10) / \textbf{\texttt{opid}} & Nhận trên \texttt{fifo[0..7]}; drop nếu \texttt{efp\_drop}; nhân bản GID Multicast (\texttt{mcast\_mac\_en}) cắt bit \texttt{[15:8]} kèm xóa bit chống lặp \texttt{ports\_map[id]=0} (còn EVC Flooding dùng \texttt{vpmap[7:0]}); lập lịch 8 hàng đợi CoS ưu tiên tuyệt đối \texttt{7 $\rightarrow$ 0} (chu kỳ $50\text{ ns}$); quét xuất mỗi $5\text{ ns}$. \\ \hline
-\texttt{7. edit\_sb} (\texttt{l2sw\_edit\_scb}) & \texttt{l2sw\_sb\_trans} $\rightarrow$ \texttt{l2sw\_sb\_trans} & \texttt{fifo[0..7]} (10) / \texttt{opid} & Mô hình chỉnh sửa QoS/VLAN (bỏ qua khi \texttt{edit\_bypass\_en=1} hoặc \texttt{edit=PASSIVE}); luôn đệm $0$ khi khung $< 64\text{ B}$ và tính lại CRC-32 (\texttt{SCB\_EDI.log}). \\ \hline
-\texttt{8. cle\_eg\_sb} (\texttt{l2sw\_cle\_\allowbreak egress\_scb}) & \texttt{l2sw\_sb\_trans} $\rightarrow$ \texttt{l2sw\_sb\_trans} & \texttt{fifo[0..7]} (10) / \texttt{opid} & Báo \texttt{uvm\_fatal} nếu gặp \texttt{SLOW\_PROT}/\texttt{ARP}; chuyển tiếp khung hợp lệ sang \texttt{end\_sb.\allowbreak from\_scb\_\allowbreak fifo[opid]}. \\ \hline
-\texttt{9. mon\_if\_sb} (\texttt{l2sw\_mon\_\allowbreak if\_scb}) & \texttt{eth\_vip\_l1\_\allowbreak transfer} $\rightarrow$ \texttt{SB\_L2\_TRANS} & \texttt{mon2scb\_fifo} ($\infty$) / \texttt{opid} & Cổng lọc lỗi L1/FCS (loại bỏ nếu \texttt{err\_type\_e != NONE} kèm \texttt{uvm\_error}); kiểm tra IPG khi có \texttt{+THROUGHPUT\_EN}; giải gói \texttt{l2\_pkt\_id} và \texttt{fcs}. \\ \hline
-\texttt{10. cle\_dut\_eg\_sb} & \texttt{SB\_L2\_TRANS} $\rightarrow$ \texttt{l2sw\_sb\_\allowbreak transaction} & \texttt{fifo[0..7]} (10) / \texttt{opid} & Bọc khung thực tế từ DUT vào \texttt{l2sw\_sb\_\allowbreak transaction}, lọc \texttt{SLOW\_PROT}/\texttt{ARP} và đưa vào \texttt{end\_sb.\allowbreak from\_mon\_\allowbreak fifo[opid]}. \\ \hline
-\texttt{11. end\_sb} (\texttt{l2sw\_end\_scb}) & Expected vs.\ Actual \texttt{l2sw\_sb\_trans} & \texttt{from\_scb}(100), \texttt{from\_mon}(10), 64$\times$\texttt{scb\_u\_\allowbreak fifo}(100) & Giải ghép vào ma trận 64 FIFO \texttt{[user\_id*8 + opid]}; định danh qua \texttt{search\_user\_id()}; đồng bộ rớt gói và so khớp byte-by-byte trong \texttt{user\_compare()}. \\ \hline
+\textbf{Giai đoạn / Khối} & \textbf{Input} & \textbf{Thao tác xử lý chính} & \textbf{Output} & \textbf{Minh họa \texttt{PKT[0]}} \\ \hline
+\texttt{T1}: \texttt{m\_scheduler} $\to$ \texttt{test\_seq[i]} & \texttt{evip\_pkt/\allowbreak trf\_cfg} + \textit{credit} \texttt{(p,f,u)} & Cấp token 3 bậc; \texttt{make\_packet()} gắn \texttt{l2\_pkt\_id}, tải \texttt{0x33..}, \texttt{CRC-32}; trừ L2 byte. & \texttt{eth\_vip\_l2\_\allowbreak generic\_pkt} (L2) & $65\text{ B}$ (\texttt{id=0x69cc}, \texttt{FCS=0x37023ad8}) \\ \hline
+\texttt{T2}: \texttt{l2tol1\_seq[i]} & \texttt{eth\_vip\_l2\_\allowbreak generic\_pkt} ($65/66\text{ B}$) & Kiểm tra tự đệm $<64\text{ B}$ (\texttt{PAD=0}); gắn $7\text{ B}$ Preamble (\texttt{0x55}) + $1\text{ B}$ SFD (\texttt{0xD5}) + $12\text{ B}$ IPG. & \texttt{eth\_vip\_l1\_\allowbreak transfer} (L1) & $73\text{ B}$ dây + $12\text{ B}$ IPG \\ \hline
+\texttt{T3}: \texttt{m\_driver} (\texttt{m\_gmii} $\to$ \texttt{m\_pcs\_gx}) & \texttt{eth\_vip\_l1\_\allowbreak transfer} ($73/74\text{ B}$) & Tuần tự hóa GMII @ $125\text{ MHz}$; đóng khung Clause 36 \texttt{8b+K} (\texttt{/S/}, data, \texttt{/T/R/}). & Luồng \texttt{8b+K} qua \texttt{force pcs00..07} & Đẩy $73\text{ B}$ vào \texttt{u\_port} (\texttt{vport 8}) \\ \hline
+\texttt{T3 (Tap)}: \texttt{m\_gmii.mon} & Tín hiệu \texttt{gmii\_if.\allowbreak tx\_if} + \texttt{origin\_trans} & Trích mẫu cuối khung TX, gắn \textit{metadata} (\texttt{port/flow/user\_id}, \texttt{PAD}). & \texttt{eth\_vip\_l1\_\allowbreak transfer} (bản sao) & Đẩy vào \texttt{drv2scb\_\allowbreak fifo[0]} (Ref) \\ \hline
 \end{tabular}
 \end{table}
-
-\begin{figure}[htbp]
-\centering
-\includegraphics[width=0.90\textwidth]{Input_picture/MINI_3_4_SCB_SWITCH_QM.png}
-\caption{Chi tiết cơ chế chuyển làn Unicast (\texttt{ipid} $\to$ \texttt{opid}) tại \texttt{cle\_ig\_sb}, nhân bản Split-Horizon tại \texttt{swf\_sb} và bộ lập lịch 8 hàng đợi CoS ưu tiên tuyệt đối tại \texttt{swf\_qm\_sb[0..7]}.}
-\label{fig:mini_scb_switch_qm}
-\end{figure}
-
-\begin{tcolorbox}[
-  colback=svbg, colframe=bkblue, fonttitle=\bfseries\small,
-  title={Phân vai đổi làn: \texttt{cle\_ig\_sb} (Unicast) vs.\ \texttt{swf\_sb} (Multicast Split-Horizon)},
-  boxrule=0.7pt, arc=2pt, left=8pt, right=8pt, top=5pt, bottom=5pt, breakable
-]
-\small
-Tại Hình~\ref{fig:mini_scb_switch_qm}, \texttt{cle\_ig\_sb} đổi ngay làn \texttt{ipid $\rightarrow$ opid} cho khung Unicast nhưng giữ \texttt{mcast\_mac\_en} trên \texttt{ipid}. Nhờ vậy \texttt{swf\_sb} nhận biết cổng vào gốc \texttt{id = ipid}, cắt lát theo \texttt{PORT\_OFFSET = 8} (\texttt{ports\_map = multicast\_\allowbreak vport\_map[15:8] \& vpmap[15:8]}), xóa bit chống lặp \texttt{ports\_map[id] = 0} (\textit{Split-Horizon}), \texttt{clone()} sang các cổng đích và đẩy vào \texttt{get\_qid(opid, cos) = opid*8 + cos} của \texttt{swf\_qm\_sb[0..7]}.
-\end{tcolorbox}
-
-Tại tầng kết cuối \texttt{end\_sb} (Hình~\ref{fig:mini_scb_endsb}), thuật toán đối chiếu vận hành trên ma trận 64 FIFO chống nghẽn đầu hàng:
-
-\begin{figure}[htbp]
-\centering
-\includegraphics[width=0.90\textwidth]{Input_picture/MINI_3_5_SCB_ENDSB.png}
-\caption{Chi tiết cấu trúc ma trận 64 hàng đợi chống nghẽn đầu hàng ($8\times 8$ \texttt{scb\_u\_fifo}) và thuật toán so khớp tự tái đồng bộ trong \texttt{end\_sb}.}
-\label{fig:mini_scb_endsb}
-\end{figure}
-
-\begin{itemize}
-    \item \textbf{Đầu vào \& giải ghép}: Nhánh Expected nạp vào \texttt{scb\_u\_fifo[user\_id*8 + opid]} (độ sâu $100$); nhánh Actual lấy từ \texttt{from\_mon\_fifo[opid]}, gọi \texttt{search\_user\_id()} tra cặp \texttt{(MAC\_DA, MAC\_SA)} trong \texttt{user\_infos[]} để định danh \texttt{user\_id}.
-    \item \textbf{Hành vi -- 4 nhánh \texttt{user\_compare()}}: (1)~\textit{FIFO rỗng} $\rightarrow$ \texttt{uvm\_error} (sai cổng/dư khung); (2)~\textit{\texttt{act < exp} (\texttt{l2\_pkt\_id})} $\rightarrow$ \texttt{uvm\_error} (trùng/đảo thứ tự); (3)~\textit{\texttt{act > exp}} $\rightarrow$ xả khung kỳ vọng nhỏ hơn + \texttt{uvm\_warning} (\texttt{trans\_drop\_cnts}) để tái đồng bộ; (4)~\textit{\texttt{act == exp}} $\rightarrow$ so khớp byte-by-byte (\texttt{PKT\_LEN}, \texttt{VLAN1/2}, \texttt{ETHTYPE\_E}, \texttt{FCS}, \texttt{packet[]}).
-    \item \textbf{Đầu ra}: \texttt{flush\_fifos()} trong \texttt{report\_phase} quét mọi ô \texttt{scb\_u\_fifo} còn tồn và ghi nhận \texttt{uvm\_error} cho từng gói bị mất.
-\end{itemize}
+\FloatBarrier
 
 % -------------------------------------------------------------------------
-\subsection{Clock, Reset and Auxiliary Infrastructure Components}\label{sec:zoom_infra}
+\needspace{10\baselineskip}
+\subsection{RX \& Verification Dataflow: DUT Switching, Monitor Capture and Scoreboard Checking}\label{subsec:stage5_rx_flow}
 
-Năm khối hạ tầng đặt giữa tầng tĩnh \texttt{testtop} và tầng động \texttt{l2sw\_top\_env} bảo đảm xung nhịp, reset, bỏ qua SerDes và truy vết lỗi RTL (Bảng~\ref{tab:zoom_infra}).
+Song song với nhánh phát, 11 phân khối bên trong \texttt{scb} vận hành đồng thời 8 luồng theo port (\texttt{0..7}) trên hai tuyến độc lập — \textbf{nhánh thực tế từ phần cứng DUT (\textit{Actual Path})} đi qua lõi chuyển mạch và \textbf{nhánh dự đoán phần mềm (\textit{Expected Path})} thực thi trực tiếp trong \texttt{scoreboard} — rồi cùng hội tụ so khớp từng byte tại tầng cuối \texttt{end\_sb} (Hình~\ref{fig:mini_s5_rx_scb_dataflow} và Bảng~\ref{tab:stage5_rx_stages}):
 
-\begin{table}[htbp]
+\begin{figure}[htbp]
 \centering
-\caption{Tổng hợp các thành phần hạ tầng xung nhịp, reset, bỏ qua SerDes và ghi nhật ký phần cứng.}
-\label{tab:zoom_infra}
-\setlength{\tabcolsep}{5pt}
-\renewcommand{\arraystretch}{1.20}
+\includegraphics[width=1.0\textwidth]{Input_picture/MINI_3_6B_RX_SCB_DATAFLOW.png}
+\caption{Tổng quan luồng thu RX và kiểm chứng kép đầy đủ 11 phân khối bên trong \texttt{scb : l2sw\_scb} tại \texttt{main\_phase}: tuyến \textit{Expected Path} (\texttt{1. drv\_if\_sb} $\to$ \texttt{8. cle\_eg\_sb}) đối chiếu song song với tuyến \textit{Actual Path} (\texttt{A1} DUT $\to$ \texttt{A2} \texttt{m\_monitor} $\to$ \texttt{9. mon\_if\_sb} $\to$ \texttt{10. cle\_dut\_eg\_sb}) hội tụ so khớp tại \texttt{11. end\_sb}.}
+\label{fig:mini_s5_rx_scb_dataflow}
+\end{figure}
+\FloatBarrier
+
+% -------------------------------------------------------------------------
+\needspace{10\baselineskip}
+\paragraph{1. Nhánh thực tế (\textit{Actual Path}: \texttt{DUT} $\rightarrow$ \texttt{m\_monitor} $\rightarrow$ \texttt{mon\_if\_sb} $\rightarrow$ \texttt{cle\_dut\_eg\_sb}).}
+Dữ liệu phần cứng sau khi rời nhánh phát \texttt{EVIP} đi xuyên qua lõi chuyển mạch DUT, quay về bộ thu thụ động \texttt{m\_monitor} rồi đi qua tầng tiếp nhận của \texttt{scoreboard} trong ba giai đoạn:
+
+\medskip
+\noindent\textbf{Giai đoạn A1 -- Chuyển mạch qua lõi DUT \texttt{il2sw\_core}}:
+\begin{itemize}[itemsep=2pt, topsep=2pt]
+    \item \textit{Input}: Luồng song song \texttt{8b+K} từ \texttt{m\_driver} bơm vào chân nhận PCS của cổng nguồn (\texttt{pcs00..07} @ $125\text{ MHz}$, ứng với \texttt{vpidi = i + 8}; ví dụ \texttt{PKT[0]} vào \texttt{pcs00} / \texttt{vport 8} ngay sau khi mở khóa \textit{scheduler}).
+    \item \textit{Xử lý qua DUT}: Gói tin lần lượt đi qua bốn giai đoạn phần cứng trong \texttt{il2sw\_core} đã trình bày tại Mục~\ref{subsec:proj_hl_arch} (\texttt{u\_port RxGMAC} $\rightarrow$ \texttt{u\_plut} định tuyến \texttt{v8 $\rightarrow$ v9} $\rightarrow$ \texttt{u\_pbuf} xếp hàng đợi \texttt{Q72} $\rightarrow$ \texttt{u\_pedi} cắt $4\text{ B}$ FCS cũ và \texttt{TxGMAC} tính lại \texttt{CRC-32}, Hình~\ref{fig:mini_s5_a1_dut_switch}).
+    \item \textit{Output}: Luồng song song \texttt{8b+K} hoàn chỉnh ($65/66\text{ B}$ L2 + $8\text{ B}$ Preamble/SFD) thoát ra trên chân phát PCS cổng đích \texttt{vpido = ((i+1)\%8) + 8} (ví dụ \texttt{PORT[1]} / \texttt{pcs01\_tx*}) hướng sang Giai đoạn~A2 (\texttt{m\_monitor} $\rightarrow$ \texttt{scoreboard}).
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_7_A1_DUT_OVERVIEW.png}
+\caption{Tổng quan Giai đoạn A1: gói tin đi qua lõi chuyển mạch DUT \texttt{il2sw\_core} từ ngõ vào \texttt{vpidi = 8} tới ngõ ra \texttt{vpido = 9} trước khi quay về \texttt{m\_monitor} và \texttt{scoreboard}.}
+\label{fig:mini_s5_a1_dut_switch}
+\end{figure}
+\FloatBarrier
+
+\noindent\textbf{Giai đoạn A2 -- Thu nhận thụ động, giải mã \texttt{8b+K} và kiểm định tại \texttt{EVIP m\_monitor}}:
+Luồng \texttt{8b+K} thoát ra trên chân phát PCS của cổng đích \texttt{opid} (ví dụ \texttt{PORT[1]} / \texttt{pcs01\_tx*}) được thu hồi thụ động về đối tượng \texttt{eth\_vip\_l1\_transfer} qua năm bước (tổng quan tại Hình~\ref{fig:mini_s5_a2_mon_rx}):
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_7_A2_OVERVIEW.png}
+\caption{Tổng quan Giai đoạn A2 (\texttt{EVIP m\_monitor}): luồng thu hồi và kiểm định khung Ethernet qua năm bước từ ngõ ra PCS của DUT tới hàng đợi \texttt{mon2scb\_fifo[opid]}.}
+\label{fig:mini_s5_a2_mon_rx}
+\end{figure}
+\FloatBarrier
+
+\noindent\textbf{(a) Nối \texttt{force} hồi tiếp từ ngõ ra PCS của DUT về \texttt{EVIP} (\texttt{l2sw\_top\_\allowbreak if\_conn})}: Để bộ thu VIP nhận trực tiếp tín hiệu từ lõi DUT mà không đi qua khối SerDes, cầu nối \texttt{l2sw\_top\_\allowbreak if\_conn} dùng lệnh \texttt{force} nối thẳng ba đường ngõ ra PCS của cổng \texttt{p} trong DUT (\texttt{pcs0p\_txclk}, \texttt{pcs0p\_txd[7:0]}, \texttt{pcs0p\_txk}) sang ba chân thu trên \texttt{interface} vật lý \texttt{phy\_vif[p].\allowbreak pcs\_gx\_if} (\texttt{rx\_clk}, \texttt{rx\_dout}, \texttt{rx\_kout}), đồng thời chốt cứng trạng thái đã khóa đồng bộ (\texttt{rx\_link\_sync = 1}) và xóa lỗi đường truyền (\texttt{rx\_cg\_error = rx\_rd\_error = 0}, Hình~\ref{fig:a2a_step}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_7_A2_STEP_A.png}
+\caption{Bước A2(a): Hồi tiếp \texttt{force} trực tiếp từ ngõ ra PCS của DUT về \texttt{phy\_vif[p].pcs\_gx\_if}, bỏ qua khối SerDes RX.}
+\label{fig:a2a_step}
+\end{figure}
+\FloatBarrier
+
+\noindent\textbf{(b) Giải mã ngược Clause 36 bỏ qua \texttt{10b$\rightarrow$8b} (\texttt{m\_driver.m\_pcs\_gx.\allowbreak rx\_process()})}: Bộ thu PCS của VIP dùng chung khối \texttt{m\_pcs\_gx}; do dữ liệu từ bước (a) đã ở dạng song song \texttt{8b+K}, \texttt{rx\_process()} bỏ qua hoàn toàn mạch giải mã \texttt{10b$\rightarrow$8b} (\texttt{rx\_decode\_process()}). Sau hai chu kỳ thanh ghi đồng bộ (\texttt{rx\_dout2}, \texttt{rx\_kout2}), khối khôi phục khung GMII: khi gặp \texttt{/S/} (\texttt{0xFB}) sẽ dựng \texttt{RX\_DV = 1} và trả lại byte Preamble đầu tiên (\texttt{0x55}), cho đi thẳng phần dữ liệu, rồi hạ \texttt{RX\_DV = 0} tại cặp kết thúc \texttt{/T/} (\texttt{0xFD}) + \texttt{/R/} (\texttt{0xF7}, Hình~\ref{fig:a2b_step}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_7_A2_STEP_B.png}
+\caption{Bước A2(b): Đồng bộ 2 chu kỳ và giải mã ngược Clause 36 \texttt{8b+K} $\to$ GMII RX bên trong \texttt{m\_pcs\_gx.rx\_process()}.}
+\label{fig:a2b_step}
+\end{figure}
+\FloatBarrier
+
+\noindent\textbf{(c) Thích ứng tốc độ 1:1 sang bus thu GMII (\texttt{m\_monitor.m\_mac\_rate\_adapt})}: Hoạt động ở chế độ $1\text{ Gbps}$ (\texttt{PHY\_SPEED\_1000M}), khối này chuyển tiếp nguyên vẹn xung \texttt{RX\_CLK} ($125\text{ MHz}$) cùng bộ tín hiệu \texttt{\{RX\_DV, RX\_ER, RXD[7:0]\}} từ \texttt{mac\_rate\_adapt\_if} sang \texttt{gmii\_if.\allowbreak rx\_if} đồng bộ theo từng chu kỳ xung nhịp mà không chèn chu kỳ lặp của tốc độ thấp (Hình~\ref{fig:a2c_step}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_7_A2_STEP_C.png}
+\caption{Bước A2(c): Chuyển tiếp tốc độ 1:1 @ $125\text{ MHz}$ qua khối \texttt{m\_monitor.m\_mac\_rate\_adapt}.}
+\label{fig:a2c_step}
+\end{figure}
+\FloatBarrier
+
+\noindent\textbf{(d) Lấy mẫu thụ động tại cạnh xuống và kiểm định 4 tiêu chí L1/CRC (\texttt{m\_monitor.m\_gmii})}: Trong suốt thời gian \texttt{RX\_DV = 1}, hàm \texttt{transaction\_\allowbreak collection\_\allowbreak gmii\_1000m()} (\texttt{UVM\_PASSIVE}) lấy mẫu byte trên cạnh xuống \texttt{RX\_CLK} (gắn lỗi \texttt{ETH\_VIP\_TRANS\_ERR\_CODE} nếu \texttt{RX\_ER = 1}). Tại cạnh xuống \texttt{RX\_DV = 0}, \texttt{frame\_parser()} và \texttt{ipg\_checker()} đồng loạt kiểm định bốn tiêu chí: (1)~bóc tách $7\text{ B}$ Preamble (\texttt{0x55}) + $1\text{ B}$ SFD (\texttt{0xD5}), (2)~độ dài khung L2 thuộc $64\text{--}16.000\text{ B}$ và không có \texttt{RX\_ER}, (3)~khoảng nghỉ IPG hợp lệ (ví dụ \texttt{IPG\_LEN = 15} trên \texttt{PKT[1]}), và (4)~tính lại \texttt{CRC-32} khớp đuôi \texttt{FCS} (\texttt{37 02 3a d8} ở \texttt{PKT[0]}, \texttt{61 68 cf 40} ở \texttt{PKT[1]}), chốt trạng thái sạch lỗi \texttt{err\_type\_e = ETH\_VIP\_TRANS\_ERR\_NONE} (Hình~\ref{fig:a2d_step}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_7_A2_STEP_D.png}
+\caption{Bước A2(d): Lấy mẫu thụ động tại cạnh xuống \texttt{RX\_CLK} và bộ kiểm định 4 tiêu chí L1/\texttt{CRC-32} trên \texttt{m\_monitor.m\_gmii}.}
+\label{fig:a2d_step}
+\end{figure}
+\FloatBarrier
+
+\noindent\textbf{(e) Đóng gói \texttt{eth\_vip\_l1\_transfer} và phát quảng bá lên \texttt{scoreboard}}: Ngay khi khung rời khỏi DUT, gói đạt chuẩn được đóng gói thành \texttt{eth\_vip\_l1\_\allowbreak transfer}. Do chỉ quan sát dây ngoài, \texttt{m\_monitor} chỉ gắn \texttt{port\_id = opid} còn \texttt{flow\_id = user\_id = 0} (sẽ được \texttt{end\_sb} khôi phục sau), rồi đẩy qua \texttt{item\_collected\_port} vào \texttt{scb.mon\_if\_sb.\allowbreak mon2scb\_fifo[opid]} (Hình~\ref{fig:a2e_step}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_7_A2_STEP_E.png}
+\caption{Bước A2(e): Đóng gói \texttt{eth\_vip\_l1\_transfer} (kèm ghi nhận \texttt{flow/user\_id} chưa xác định) và phát qua \texttt{item\_collected\_port} tới \texttt{mon2scb\_fifo[opid]}.}
+\label{fig:a2e_step}
+\end{figure}
+\FloatBarrier
+
+\noindent\textbf{Giai đoạn A3 -- Tiếp nhận, lọc lỗi và chuẩn hóa thực tế trong \texttt{scoreboard} (\texttt{9. mon\_if\_sb} $\rightarrow$ \texttt{10. cle\_dut\_eg\_sb})}:
+Ngay sau khi rời bước A2, giai đoạn xử lý phần mềm thuần túy trong \texttt{scb} chuyển đổi phả hệ đối tượng từ \texttt{eth\_vip\_l1\_transfer} $\to$ \texttt{SB\_L2\_TRANS} $\to$ \texttt{l2sw\_sb\_transaction} qua năm bước chi tiết (tổng quan tại Hình~\ref{fig:mini_s5_a3_scb_ingest}):
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_7_A3_OVERVIEW.png}
+\caption{Tổng quan Giai đoạn A3: tiếp nhận và chuẩn hóa giao dịch thực tế trong \texttt{scoreboard} (\texttt{mon\_if\_sb} $\to$ \texttt{cle\_dut\_eg\_sb}).}
+\label{fig:mini_s5_a3_scb_ingest}
+\end{figure}
+\FloatBarrier
+
+\noindent\textbf{(a) Rút giao dịch từ hàng đợi phân tích không giới hạn (\texttt{mon\_if\_sb})}: Luồng chạy theo từng cổng ra \texttt{opid} rút \texttt{eth\_vip\_l1\_\allowbreak transfer} từ \texttt{uvm\_tlm\_\allowbreak analysis\_\allowbreak fifo} \texttt{mon2scb\_fifo[opid]} (độ sâu không giới hạn tránh tràn bộ đệm khi nhiều cổng đồng thời trả gói), tăng bộ đếm gói thực tế \texttt{i\_trans\_cnts[opid]} và kích hoạt kiểm tra khoảng nghỉ IPG nếu chạy với cờ đo thông lượng \texttt{+THROUGHPUT\_EN} (Hình~\ref{fig:a3a_step}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_7_A3_STEP_A.png}
+\caption{Bước A3(a): Rút giao dịch từ hàng đợi không giới hạn \texttt{mon2scb\_fifo[opid]} và cập nhật bộ đếm \texttt{i\_trans\_cnts[opid]}.}
+\label{fig:a3a_step}
+\end{figure}
+\FloatBarrier
+
+\noindent\textbf{(b) Cổng lọc lỗi L1/FCS đầu vào (\texttt{mon\_if\_sb})}: Kiểm tra trường trạng thái \texttt{err\_type\_e} từ Giai đoạn~A2; nếu khung mang bất kỳ lỗi nào (\texttt{err\_type\_e != ETH\_VIP\_\allowbreak TRANS\_ERR\_NONE} như sai Preamble/SFD, lệch độ dài, \texttt{RX\_ER = 1} hoặc lỗi \texttt{CRC-32}), \texttt{mon\_if\_sb} phát \texttt{uvm\_error} và loại bỏ ngay tại cổng vào, không đưa tiếp xuống tầng giải gói (Hình~\ref{fig:a3b_step}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_7_A3_STEP_B.png}
+\caption{Bước A3(b): Cổng kiểm soát lỗi L1/\texttt{RX\_ER}/\texttt{CRC-32} ngay đầu vào \texttt{mon\_if\_sb}.}
+\label{fig:a3b_step}
+\end{figure}
+\FloatBarrier
+
+\noindent\textbf{(c) Giải gói hai lượt tách tường minh \texttt{l2\_pkt\_id} và \texttt{FCS} (\texttt{mon\_if\_sb})}: Hàm \texttt{conv\_\allowbreak phy2layer2\_\allowbreak trans()} dựng đối tượng \texttt{SB\_L2\_TRANS} (\texttt{eth\_vip\_\allowbreak l2\_eth\_pkt}) qua hai lượt giải gói: ở lượt đầu, \texttt{parser()} xác định không có thẻ VLAN (\texttt{vlan\_tag1/2\_en = 0}) và \texttt{unpack()} lần thứ nhất bóc tách \texttt{MAC\_DA}, \texttt{MAC\_SA}, \texttt{EtherType = 0x0600}; tiếp đó khối nạp tường minh hai cờ \texttt{fcs\_en = 1} và \texttt{l2\_pkt\_id\_en = 1} (từ \texttt{allcfg.\allowbreak evip\_pkt\_cfg}), gắn chuỗi truy vết \texttt{tracing\_id\_str} rồi gọi \texttt{unpack()} lần thứ hai để tách đúng \texttt{l2\_pkt\_id = 16'h69cc} (\texttt{PKT[1]: 0x69cd}) và \texttt{FCS = 32'h3702\_3ad8} (\texttt{PKT[1]: 0x6168\_cf40}, Hình~\ref{fig:a3b_double_unpack}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_7_A3B_DOUBLE_UNPACK.png}
+\caption{Bước A3(c): Cơ chế giải gói hai lượt trong \texttt{mon\_if\_sb} nhằm tách tường minh thẻ VLAN, \texttt{l2\_pkt\_id} và \texttt{FCS}.}
+\label{fig:a3b_double_unpack}
+\end{figure}
+\FloatBarrier
+
+\noindent\textbf{(d) Bọc vào \texttt{l2sw\_sb\_transaction} và lọc khung điều khiển ngõ ra (\texttt{cle\_dut\_eg\_sb})}: Nhận \texttt{SB\_L2\_TRANS} qua \texttt{fifo[opid]} (độ sâu $10$), \texttt{cle\_dut\_eg\_sb} bọc vào giao dịch chuẩn \texttt{l2sw\_sb\_\allowbreak transaction} (gán vào trường \texttt{o\_trans.l2\_pkt}) kèm chuỗi truy vết \texttt{tracing\_id\_str} kế thừa từ tầng trước, đồng thời rà soát trường \texttt{ethtype\_e} và kích \texttt{uvm\_fatal} nếu phát hiện khung điều khiển \texttt{SLOW\_PROT} hoặc \texttt{ARP} thoát nhầm ra cổng dữ liệu (Hình~\ref{fig:a3d_step}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_7_A3_STEP_D.png}
+\caption{Bước A3(d): Bọc \texttt{SB\_L2\_TRANS} vào \texttt{l2sw\_sb\_transaction} và lọc khung điều khiển cấm tại \texttt{cle\_dut\_eg\_sb}.}
+\label{fig:a3d_step}
+\end{figure}
+\FloatBarrier
+
+\noindent\textbf{(e) Bàn giao vào hàng đợi thu thực tế của \texttt{end\_sb}}: Đối tượng \texttt{l2sw\_sb\_transaction} sạch lỗi được đẩy ngay vào \texttt{end\_sb.\allowbreak from\_mon\_fifo[opid]} (độ sâu $10$) ngay sau khi rời bộ lọc, kích hoạt quá trình khôi phục \texttt{user\_id} và đối chiếu với gói kỳ vọng đang chờ (Hình~\ref{fig:a3e_step}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_7_A3_STEP_E.png}
+\caption{Bước A3(e): Bàn giao giao dịch thực tế vào \texttt{end\_sb.from\_mon\_fifo[opid]}.}
+\label{fig:a3e_step}
+\end{figure}
+\FloatBarrier
+
+% -------------------------------------------------------------------------
+\needspace{10\baselineskip}
+\paragraph{2. Nhánh kỳ vọng (\textit{Expected Path}: \texttt{m\_gmii.mon} $\rightarrow$ 8 tầng \textit{reference model} trong \texttt{scb}).}
+\textit{Expected Path} (tuyến~E) là tuyến mô phỏng phần mềm chạy song song với phần cứng DUT nhằm tính toán trước khung Ethernet kỳ vọng (\textit{golden reference frame}) cho từng gói phát ra. Ngay khi nhánh \textit{TX tap} \texttt{m\_gmii.mon} hoàn tất trích mẫu ở cuối khung phát và đẩy bản sao \texttt{eth\_vip\_l1\_transfer} vào \texttt{drv2scb\_fifo[ipid]}, nhánh dự đoán đọc trực tiếp cấu hình từ bảng dùng chung \texttt{allcfg} (\texttt{user\_infos[]}/\texttt{flow\_infos[]}) và xử lý tuần tự qua 8 phân khối (tổng quan tại Hình~\ref{fig:mini_s5_rx_scb_dataflow}), chia làm hai giai đoạn tương ứng với vùng làn vào (\textbf{Giai đoạn~E1}) và vùng làn ra (\textbf{Giai đoạn~E2}):
+
+\medskip
+\noindent\textbf{Giai đoạn E1 -- Tiếp nhận bản sao \textit{TX tap}, chuẩn hóa và tra cứu ngữ cảnh trên làn vào (\texttt{1. drv\_if\_sb} $\rightarrow$ \texttt{4. lkup\_sb})}:
+Trong giai đoạn đầu tiên này, \texttt{scoreboard} chuyển đổi bản sao L1 nhận được từ nhánh phát sang giao dịch chuẩn \texttt{l2sw\_sb\_transaction} và đính kèm đầy đủ ngữ cảnh định tuyến lấy từ \texttt{allcfg}, trong khi mọi gói vẫn giữ nguyên trên làn cổng vào \texttt{ipid = 0..7} qua bốn bước chi tiết:
+
+\medskip
+\noindent\textbf{(a) Rút bản sao \textit{TX tap} và giải gói hai lượt (\texttt{1. drv\_if\_sb})}: Luồng chạy theo từng cổng vào \texttt{ipid = 0..7} rút \texttt{eth\_vip\_l1\_transfer} từ \texttt{uvm\_tlm\_\allowbreak analysis\_\allowbreak fifo} không giới hạn \texttt{drv2scb\_fifo[ipid]}. Khác với \texttt{mon\_if\_sb} phía DUT vốn chỉ thu được khung dây thô chưa biết luồng gốc, bản sao từ \textit{TX tap} đã mang sẵn bộ định danh nguồn gốc (\texttt{port\_id = ipid}, \texttt{flow\_id}, \texttt{user\_id}) kế thừa từ \texttt{origin\_trans}. Tiếp đó, hàm \texttt{conv\_phy2layer2\_trans()} thực hiện giải gói hai lượt: lượt đầu xác nhận không có thẻ VLAN (\texttt{vlan\_tag1/2\_en = 0}) và tách \textit{header} L2 (\texttt{MAC\_DA}, \texttt{MAC\_SA}, \texttt{EtherType = 0x0600}); lượt hai bật tường minh hai cờ \texttt{fcs\_en = 1} và \texttt{l2\_pkt\_id\_en = 1} để tách chính xác \texttt{l2\_pkt\_id = 0x69cc} (\texttt{PKT[1]: 0x69cd}) cùng \texttt{FCS} (\texttt{37 02 3a d8} / \texttt{61 68 cf 40}) sang đối tượng \texttt{SB\_L2\_TRANS}, khởi tạo chuỗi truy vết \texttt{tracing\_id\_str} rồi chuyển tiếp trên làn \texttt{ipid} (Hình~\ref{fig:e1a_step}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_7_E1_STEP_A.png}
+\caption{Bước E1(a): Rút bản sao \textit{TX tap} từ \texttt{drv2scb\_fifo[ipid]}, giải gói hai lượt và khởi tạo \texttt{tracing\_id\_str} tại \texttt{1. drv\_if\_sb}.}
+\label{fig:e1a_step}
+\end{figure}
+\FloatBarrier
+
+\noindent\textbf{(b) Điểm móc kiểm tra MAC đầu vào (\texttt{2. mac\_sb})}: Nhận \texttt{SB\_L2\_TRANS} qua \texttt{fifo[ipid]} (độ sâu $10$) trên làn vào \texttt{ipid}, phân khối \texttt{l2sw\_mac\_scb} mô hình hóa vị trí tương ứng với khối \texttt{RxGMAC} (\texttt{u\_port}) của DUT và đóng vai trò điểm móc dự phòng (\textit{hook}) phục vụ các kịch bản hậu kiểm mức MAC hoặc tiêm lỗi L2 đầu vào. Trên \texttt{l2sw\_x8ports\_test} (các khung $65/66\text{ B}$ sạch lỗi), khối giữ nguyên vẹn \textit{header}, \textit{payload} và \texttt{FCS}, rồi chuyển tiếp thẳng giao dịch sang \texttt{clas\_ig\_sb} (Hình~\ref{fig:e1b_step}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_7_E1_STEP_B.png}
+\caption{Bước E1(b): Chuyển tiếp trên làn vào \texttt{ipid} qua điểm kiểm tra dự phòng Rx MAC tại \texttt{2. mac\_sb}.}
+\label{fig:e1b_step}
+\end{figure}
+\FloatBarrier
+
+\noindent\textbf{(c) Bọc giao dịch chuẩn trên làn vào (\texttt{3. clas\_ig\_sb})}: Lấy giao dịch \texttt{SB\_L2\_TRANS} từ \texttt{fifo[ipid]} (độ sâu $10$), khối \texttt{l2sw\_clas\_\allowbreak ingress\_scb} chuẩn bị vỏ giao dịch thống nhất để các tầng định tuyến, lập lịch và biên tập phía sau có thể đính kèm thêm siêu dữ liệu chuyển mạch mà không làm biến dạng cấu trúc khung L2. Khối cấp phát đối tượng \texttt{l2sw\_sb\_\allowbreak transaction}, gán khung L2 vào trường \texttt{o\_trans.l2\_pkt}, bảo toàn bộ định danh nguồn gốc và nối tiếp chuỗi truy vết \texttt{tracing\_id\_str}, đồng thời giữ nguyên trên làn vào \texttt{ipid} trước khi đẩy sang tầng tra cứu (Hình~\ref{fig:e1c_step}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_7_E1_STEP_C.png}
+\caption{Bước E1(c): Đóng gói \texttt{SB\_L2\_TRANS} vào \texttt{l2sw\_sb\_transaction} trên làn vào \texttt{ipid} tại \texttt{3. clas\_ig\_sb}.}
+\label{fig:e1c_step}
+\end{figure}
+\FloatBarrier
+
+\noindent\textbf{(d) Truy vấn ngữ cảnh \texttt{allcfg} và lọc chấp nhận đầu vào (\texttt{4. lkup\_sb})}: Mô hình hóa khối tra cứu phần cứng \texttt{u\_plut} trên làn vào \texttt{ipid}, \texttt{l2sw\_lkup\_scb} không cần đọc ngược bảng MAC/EFP qua bus CPU mà truy cập trực tiếp cơ sở dữ liệu dùng chung \texttt{allcfg.\allowbreak dut\_cfg\_seq} (\texttt{user\_infos[]}, \texttt{flow\_infos[]}) đã xuất bản từ \texttt{configure\_phase}. Từ đó khối đính kèm đầy đủ siêu dữ liệu định tuyến (minh họa với \texttt{PKT[0]} trên \texttt{PORT[0]}: \texttt{user\_id = 0}, cổng ra \texttt{opid = 1} / \texttt{vpido = 9}, \texttt{iefp = 0} $\to$ \texttt{oefp = 1}, \texttt{fid = 0}, \texttt{cos = 0} và hàng đợi phần cứng \texttt{Q\_hw = 72}), đồng thời áp dụng bộ lọc chấp nhận VLAN/EFP đầu vào (hủy gói nếu vi phạm luật cổng vào hoặc mang cờ \texttt{efp\_drop}) rồi đẩy sang \texttt{cle\_ig\_sb} (Hình~\ref{fig:e1b_lkup_meta}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_7_E1B_LKUP_META.png}
+\caption{Bước E1(d): Gắn ngữ cảnh định tuyến \texttt{user\_info}/\texttt{flow\_info} từ \texttt{allcfg} và kiểm tra điều kiện chấp nhận đầu vào trong \texttt{4. lkup\_sb}.}
+\label{fig:e1b_lkup_meta}
+\end{figure}
+\FloatBarrier
+
+\needspace{10\baselineskip}
+\noindent\textbf{Giai đoạn E2 -- Lọc khung điều khiển, chuyển làn cổng ra, lập lịch \texttt{CoS} và biên tập khung (\texttt{5. cle\_ig\_sb} $\rightarrow$ \texttt{8. cle\_eg\_sb})}:
+Ở giai đoạn hai, nhánh dự đoán chuyển mạch giao dịch từ làn vào sang làn ra mục tiêu \texttt{opid = 0..7}, mô phỏng cơ chế nhân bản đa hướng \textit{Split-Horizon} và lập lịch 8 hàng đợi ưu tiên \texttt{CoS}, tái tạo mã kiểm lỗi \texttt{CRC-32} giống hệt \texttt{TxGMAC} rồi nạp khung kỳ vọng vào \texttt{end\_sb} qua bốn bước:
+
+\medskip
+\noindent\textbf{(a) Lọc khung điều khiển đầu vào và đổi làn Unicast sớm \texttt{ipid $\rightarrow$ opid} (\texttt{5. cle\_ig\_sb})}: Nhận \texttt{l2sw\_sb\_transaction} từ \texttt{fifo[ipid]}, \texttt{l2sw\_cle\_\allowbreak ingress\_scb} trước tiên kiểm tra \texttt{ethtype\_e} và địa chỉ MAC đích nhằm loại bỏ kèm \texttt{uvm\_error} nếu gặp khung điều khiển không được phép chuyển tiếp trên tuyến dữ liệu (\texttt{L2CP}, \texttt{ARP}, \texttt{SLOW\_PROT}). Với khung dữ liệu hợp lệ (\texttt{EtherType = 0x0600}), khối thực hiện bước rẽ làn cốt lõi: gói \textbf{Unicast} (\texttt{mcast\_mac\_en = 0}) được chuyển ngay sang luồng cổng đích qua \texttt{put\_port[opid]} (ví dụ \texttt{P[0] $\rightarrow$ P[1]}); ngược lại, gói \textbf{Multicast} (\texttt{mcast\_mac\_en = 1}) tạm giữ trên làn \texttt{ipid} để tầng \texttt{swf\_sb} nhận diện đúng cổng nguồn phục vụ chống lặp (Hình~\ref{fig:e2a_lane_switch}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_7_E2A_LANE_SWITCH.png}
+\caption{Bước E2(a): Lọc khung điều khiển đầu vào và chuyển làn Unicast \texttt{ipid $\to$ opid} trong \texttt{5. cle\_ig\_sb}.}
+\label{fig:e2a_lane_switch}
+\end{figure}
+\FloatBarrier
+
+\noindent\textbf{(b) Nhân bản Multicast \textit{Split-Horizon} và lập lịch 8 hàng đợi \texttt{CoS} (\texttt{6. swf\_sb} + \texttt{swf\_qm\_sb[0..7]})}: Mô hình hóa khối chuyển mạch và quản lý bộ đệm \texttt{u\_pbuf}, hàm \texttt{swf\_lkup\_\allowbreak transaction(id)} trong \texttt{swf\_sb} loại gói nếu \texttt{efp\_drop == 1}; với gói Unicast (đã ở làn \texttt{opid}), ánh xạ sang chỉ số hàng đợi phần mềm \texttt{qid = opid*8 + cos} (ví dụ \texttt{Q[8]}, lệch đúng $64$ so với \texttt{Q72} phần cứng do \texttt{PORT\_OFFSET = 8}); với gói Multicast/EVC, xóa bit cổng nguồn \texttt{ports\_map[id] = 0} (\textit{Split-Horizon} chống phát ngược về cổng vào) rồi gọi \texttt{clone()} nhân bản tới từng cổng đích có bit bằng \texttt{1} trong \texttt{ports\_map}. Tiếp đó, mỗi bộ quản lý hàng đợi \texttt{swf\_qm\_sb[opid]} lưu gói vào 8 FIFO \texttt{q\_fifo[0..7]} (độ sâu $10$, ứng với \texttt{CoS 0..7}), lập lịch xả theo luật \textit{strict priority} từ \texttt{CoS 7} xuống \texttt{CoS 0} trên nhịp \texttt{\#50 ns} vào \texttt{swf\_fifo[opid]}, rồi vòng quét \texttt{swf\_mux\_all\_\allowbreak transaction(opid)} lấy mẫu mỗi \texttt{\#5 ns} đẩy ra \texttt{put\_port[opid]} (Hình~\ref{fig:e2b_swf_qm}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_7_E2B_SWF_QM.png}
+\caption{Bước E2(b): Phân phối/nhân bản \textit{Split-Horizon} trong \texttt{6. swf\_sb} và lập lịch 8 hàng đợi \texttt{CoS} theo \textit{strict priority} tại \texttt{swf\_qm\_sb[0..7]}.}
+\label{fig:e2b_swf_qm}
+\end{figure}
+\FloatBarrier
+
+\noindent\textbf{(c) Biên tập bypass, tự đệm khung ngắn và tái tạo \texttt{CRC-32} (\texttt{7. edit\_sb})}: Nhận giao dịch từ \texttt{fifo[opid]} (độ sâu $10$), \texttt{l2sw\_edit\_scb} mô hình hóa cặp khối \texttt{u\_pedi} + \texttt{TxGMAC} ở đầu ra DUT. Trên \texttt{l2sw\_x8ports\_test}, do không sửa thẻ VLAN hay đánh dấu lại QoS (\texttt{edit\_bypass\_en = 1}, nhánh RGM \texttt{edit = UVM\_PASSIVE}), khối vận hành ở chế độ \textit{bypass} giữ nguyên phần \textit{header} L2. Tuy nhiên, khối vẫn luôn kiểm tra chiều dài tối thiểu của chuẩn Ethernet (tự động đệm \texttt{0x00} nếu khung ngắn hơn $64\text{ B}$, bỏ qua với \texttt{PKT[0] = 65 B} và \texttt{PKT[1] = 66 B}), gọi \texttt{pack()} tính lại $4\text{ B}$ mã \texttt{CRC-32} (\texttt{37 02 3a d8} cho \texttt{PKT[0]}, \texttt{61 68 cf 40} cho \texttt{PKT[1]}) khớp hoàn toàn với \texttt{TxGMAC} và ghi vết kiểm tra ra file \texttt{SCB\_EDI.log} (Hình~\ref{fig:e2c_step}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_7_E2_STEP_C.png}
+\caption{Bước E2(c): Chế độ bypass, tự động đệm \texttt{<64 B}, tính lại \texttt{CRC-32} và ghi \texttt{SCB\_EDI.log} tại \texttt{7. edit\_sb}.}
+\label{fig:e2c_step}
+\end{figure}
+\FloatBarrier
+
+\noindent\textbf{(d) Hậu kiểm khung điều khiển ngõ ra và nạp vào hàng đợi kỳ vọng (\texttt{8. cle\_eg\_sb})}: Sau khi qua \texttt{fifo[opid]} (độ sâu $10$), \texttt{l2sw\_cle\_\allowbreak egress\_scb} thực thi chốt kiểm soát an toàn cuối cùng ở đầu ra mô hình tham chiếu — rà soát trường \texttt{ethtype\_e} và lập tức kích \texttt{uvm\_fatal} nếu phát hiện khung điều khiển cấm (\texttt{SLOW\_PROT} hoặc \texttt{ARP}) lọt tới ngõ ra. Với khung dữ liệu hợp lệ, khối đẩy giao dịch kỳ vọng \texttt{l2sw\_sb\_transaction} vào \texttt{end\_sb.\allowbreak from\_scb\_fifo[opid]} (độ sâu $100$), khép lại tuyến dự đoán phần mềm sớm hơn rất nhiều so với gói thực tế đang đi qua bốn tầng phần cứng DUT (Hình~\ref{fig:e2d_step}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_7_E2_STEP_D.png}
+\caption{Bước E2(d): Hậu kiểm ngõ ra tại \texttt{8. cle\_eg\_sb} và nạp hàng đợi kỳ vọng \texttt{end\_sb.from\_scb\_fifo[opid]}.}
+\label{fig:e2d_step}
+\end{figure}
+\FloatBarrier
+
+% -------------------------------------------------------------------------
+\needspace{10\baselineskip}
+\paragraph{3. Hội tụ và so khớp byte-by-byte tại \texttt{11. end\_sb} (\texttt{l2sw\_end\_scb}).}
+Tại tầng hội tụ cuối của \texttt{scoreboard}, hai luồng kỳ vọng và thực tế tới trước và tới sau được tách luồng độc lập, định danh và so khớp từng byte qua ba bước (tổng quan tại Hình~\ref{fig:endsb_overview}):
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_7_ENDSB_OVERVIEW.png}
+\caption{Tổng quan khối \texttt{11. end\_sb}: phân kênh 64 FIFO \textit{anti-HOL}, thuật toán đối chiếu 4 nhánh \texttt{user\_compare()} và đồng bộ lệch pha giữa hai tuyến.}
+\label{fig:endsb_overview}
+\end{figure}
+\FloatBarrier
+
+\noindent\textbf{(a) Phân kênh vào ma trận 64 FIFO \textit{anti-HOL blocking} và khôi phục \texttt{user\_id}}: Tiến trình \texttt{scb\_u\_process()} rút gói Expected từ \texttt{from\_scb\_fifo[opid]} (độ sâu $100$) — vốn mang sẵn \texttt{user\_id} — để phân kênh vào ma trận 64 hàng đợi độc lập \texttt{scb\_u\_fifo[user\_id*8 + opid]} (độ sâu $100$, giúp gói của cặp \texttt{(user, port)} này nằm chờ mà không gây tắc nghẽn chéo sang các cặp khác). Ở chiều ngược lại, ngay khi gói Actual tới \texttt{from\_mon\_fifo[opid]} (độ sâu $10$) chưa có \texttt{user\_id}, \texttt{end\_sb} gọi \texttt{search\_user\_id()} quét toàn bộ các mục đang bật trong \texttt{allcfg.\allowbreak user\_infos[]} để đối chiếu cặp \texttt{(MAC\_DA, MAC\_SA)}, từ đó khôi phục đúng \texttt{user\_id = 0} và trỏ vào đúng ô \texttt{scb\_u\_fifo[0*8 + 1]} (Hình~\ref{fig:endsb_demux}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_7_ENDSB_DEMUX.png}
+\caption{Bước (a) tại \texttt{end\_sb}: Ma trận 64 FIFO \texttt{scb\_u\_fifo[0..63]} chống \textit{HOL blocking} và cơ chế khôi phục \texttt{user\_id} từ cặp \texttt{(MAC\_DA, MAC\_SA)}.}
+\label{fig:endsb_demux}
+\end{figure}
+\FloatBarrier
+
+\noindent\textbf{(b) Thuật toán đối chiếu 4 nhánh \texttt{user\_compare()} và tự tái đồng bộ theo \texttt{l2\_pkt\_id}}: Với mỗi gói Actual rút ra từ \texttt{from\_mon\_fifo[opid]}, hàm \texttt{user\_compare()} xử lý bốn nhánh rẽ chặt chẽ trên \texttt{scb\_u\_fifo[user\_id*8 + opid]}: (1)~\textit{FIFO kỳ vọng rỗng} $\rightarrow$ \texttt{uvm\_error} (bắt lỗi gói đi nhầm port hoặc dư gói); (2)~\textit{\texttt{act.l2\_pkt\_id < exp.l2\_pkt\_id}} $\rightarrow$ \texttt{uvm\_error} (bắt lỗi lặp gói hoặc đảo thứ tự); (3)~\textit{\texttt{act.l2\_pkt\_id > exp.l2\_pkt\_id}} $\rightarrow$ tự động xả lần lượt các gói kỳ vọng có mã nhỏ hơn, tăng \texttt{trans\_drop\_cnts} kèm \texttt{uvm\_warning} để tái đồng bộ lại ngay với phần tử \texttt{exp == act} thay vì gây sai dây chuyền; (4)~\textit{\texttt{act.l2\_pkt\_id == exp.l2\_pkt\_id}} (\texttt{0x69cc} / \texttt{0x69cd}) $\rightarrow$ kiểm tra toàn vẹn năm trường gồm \texttt{PKT\_LEN}, \texttt{VLAN1/2}, \texttt{ETHTYPE\_E}, \texttt{FCS} và từng byte mảng \texttt{packet[]} để cập nhật \texttt{trans\_match\_cnts++} hoặc \texttt{trans\_mismatch\_cnts++} (Hình~\ref{fig:endsb_compare}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_7_ENDSB_COMPARE.png}
+\caption{Bước (b) tại \texttt{end\_sb}: Thuật toán so khớp 4 nhánh \texttt{user\_compare()} và cơ chế tự tái đồng bộ theo mã \texttt{l2\_pkt\_id}.}
+\label{fig:endsb_compare}
+\end{figure}
+\FloatBarrier
+
+\noindent\textbf{(c) Hội tụ song song, kết quả so khớp và hậu kiểm rỗng FIFO}: Ngay sau khi nhánh \textit{TX tap} phát bản sao, luồng \textit{Expected} thuần phần mềm đi hết 8 tầng mô hình tham chiếu gần như tức thời (chỉ vài~ns) để nạp vào \texttt{scb\_u\_fifo[1]}, nằm đợi cho tới khi gói \textit{Actual} hoàn tất chặng chuyển mạch qua phần cứng DUT (trễ $\approx 5\ \mu\text{s}$) rồi khớp ngay lập tức. Khi toàn bộ 8 port thu đủ cả hai đợt gói phát, kịch bản \texttt{l2sw\_x8ports\_test} khép lại với \textbf{16/16 gói tin} (\textbf{1.048~B}) khớp hoàn toàn, \texttt{drop = 0}, \texttt{mismatch = 0}, và toàn bộ 64 FIFO được kiểm tra rỗng hoàn toàn bởi \texttt{flush\_fifos()} ở \texttt{report\_phase} (Hình~\ref{fig:endsb_timeline}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{Input_picture/MINI_3_7_ENDSB_TIMELINE.png}
+\caption{Bước (c) tại \texttt{end\_sb}: Đối chiếu tiến trình hội tụ song song giữa nhánh phần mềm \textit{Expected} (tới trước, chờ trong \texttt{scb\_u\_fifo}) và nhánh phần cứng \textit{Actual} (qua độ trễ DUT $\approx 5\ \mu\text{s}$).}
+\label{fig:endsb_timeline}
+\end{figure}
+\FloatBarrier
+
+\begin{table}[htb]
+\centering
+\caption{Tóm lược chuỗi biến đổi dữ liệu trên luồng thu RX và kiểm chứng (\textit{Monitor \& Scoreboard Path}) minh họa trên \texttt{PKT[0]} (\texttt{PORT[0]} $\rightarrow$ \texttt{PORT[1]}).}
+\label{tab:stage5_rx_stages}
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.18}
 \footnotesize
-\begin{tabular}{|>{\raggedright\arraybackslash}p{3.3cm}|>{\raggedright\arraybackslash}p{3.6cm}|>{\raggedright\arraybackslash}p{9.1cm}|}
+\begin{tabular}{|>{\raggedright\arraybackslash}p{2.55cm}|>{\raggedright\arraybackslash}p{2.85cm}|>{\raggedright\arraybackslash}p{4.45cm}|>{\raggedright\arraybackslash}p{2.85cm}|>{\raggedright\arraybackslash}p{3.10cm}|}
 \hline
-\textbf{Thành phần hạ tầng} & \textbf{Tệp / Phạm vi} & \textbf{Cấu hình và vai trò vận hành} \\ \hline
-\texttt{clock\_gen} (3 miền xung nhịp DUT) & \texttt{uvm\_clock/\allowbreak clock\_gen.sv}, \texttt{l2sw\_env.sv} & Phát độc lập \texttt{TCXO\_25M\_SYSCLK} ($40.000\text{ ps} = 25\text{ MHz}$), \texttt{CPU\_CLK} ($20.000\text{ ps} = 50\text{ MHz}$) và \texttt{ETH\_125M\_REFCLK} ($8.000\text{ ps} = 125\text{ MHz}$); \texttt{clock\_pkg} dùng \texttt{timeunit 1fs} ràng buộc về \texttt{TIME\_UNIT\_PS}, lấy \texttt{clock\_vif} ở \texttt{run\_phase}. \\ \hline
-\texttt{reset\_gen} (\texttt{L2SW\_RESET\_cfg}) & \texttt{uvm\_reset/\allowbreak reset\_gen.sv}, \texttt{l2sw\_env.sv} & Hoạt động trong \texttt{reset\_pkg} (\texttt{timeunit 1ps}), lấy \texttt{reset\_vif} tại \texttt{reset\_phase}, phát xung mức thấp \texttt{RST\_N} dài $100\text{--}200\text{ ns}$ kèm $500\text{ ns}$ chờ ổn định sau nhả reset. \\ \hline
-\texttt{l2sw\_misc\_if} \& \texttt{evip\_misc\_if} & \texttt{l2sw\_misc\_if.sv}, \texttt{eth\_vip\_\allowbreak misc\_if.sv} & \texttt{l2sw\_misc\_if} giám sát \texttt{CPU\_CLK}, \texttt{RST\_}, \texttt{CPU\_INT}, xung \texttt{clk\_dut}, cung cấp \texttt{wait\_dut\_\allowbreak reset\_done()} (\texttt{ip1020.mpcrst\_} vs.\ $100\ \mu\text{s}$) và các tác vụ \texttt{DUT\_ON\_RAM\_BACKDOOR} (tắt mặc định); \texttt{evip\_misc\_if} chia $100$ từ xung $125\text{ MHz}$ tạo \texttt{TOKEN\_UD\_PULSE} mỗi $800\text{ ns}$ và giữ cờ \texttt{evip\_loopback}. \\ \hline
-\texttt{l2sw\_top\_if\_conn} (PCS \texttt{force} Bypass) & \texttt{l2sw\_top\_\allowbreak if\_conn.sv} & Khởi tạo mảng 8 giao diện \texttt{EVIP[0..7].phy\_if}, đăng ký \texttt{phy\_vif[0..7]} tại $t = 0$; ngay tại \texttt{@(posedge RST\_)} chạy lệnh \texttt{force} nối thẳng \texttt{pcs\_gx\_if} vào nội bộ \texttt{il2sw\_core.\allowbreak pcs00..07} (\texttt{vport 8..15}), bỏ qua chân SerDes \texttt{SGMII\_*\_RXP/N, TXP/N}. \\ \hline
-\texttt{l2sw\_debug\_log} (7 nhật ký RTL) & \texttt{l2sw\_debug\_\allowbreak log.sv} (nhúng trong \texttt{testtop}) & Mở sẵn 7 tệp nhật ký tại \texttt{\#1 ns} (\texttt{RxGMAC.log}, \texttt{TxGMAC.log}, \texttt{LKUP\_INPUT.log}, \texttt{LKUP\_OUTPUT.log}, \texttt{PBUF\_DEBUG.log}, \texttt{PPEDI\_INPUT.log}, \texttt{PPEDI\_OUTPUT.log}, cùng tùy chọn \texttt{mux\_debug\_log.log}, \texttt{bmrtldump/\allowbreak bmrtllog.log}) qua các mạch dò thụ động \texttt{@(posedge ...)} trên bus nội bộ của \texttt{u\_port}, \texttt{u\_plut}, \texttt{u\_pbuf} và \texttt{u\_pedi}. \\ \hline
+\textbf{Tuyến / Giai đoạn} & \textbf{Input} & \textbf{Thao tác xử lý chính} & \textbf{Output} & \textbf{Minh họa \texttt{PKT[0]}} \\ \hline
+\texttt{A1}: DUT \texttt{il2sw\_core} & \texttt{8b+K} trên \texttt{vpidi = i+8} & \texttt{RxGMAC} (\textit{cut-through}) $\to$ \texttt{u\_plut} (\texttt{crc15/41}) $\to$ \texttt{u\_pbuf} (\texttt{Q72}) $\to$ \texttt{u\_pedi} (cắt FCS) $\to$ \texttt{TxGMAC} (tái tạo FCS). & \texttt{8b+K} trên \texttt{vpido} & \texttt{v8 $\to$ v9}, $5\to 4$ nhịp ($65\to 61\to 65\text{ B}$) \\ \hline
+\texttt{A2}: \texttt{EVIP m\_monitor} & \texttt{8b+K} qua \texttt{phy\_vif[opid]} & \texttt{m\_pcs\_gx} (bypass \texttt{10b$\to$8b}, 2-cyc sync) $\to$ \texttt{m\_gmii} bóc Pre/SFD, kiểm Len/IPG/CRC-32. & \texttt{eth\_vip\_l1\_\allowbreak transfer} & $65\text{ B}$, \texttt{ERR\_NONE} $\to$ \texttt{mon2scb[1]} \\ \hline
+\texttt{A3}: \texttt{mon\_if\_sb} $\to$ \texttt{cle\_dut\_eg\_sb} & \texttt{eth\_vip\_l1\_\allowbreak transfer} (\texttt{opid}) & Lọc lỗi L1/FCS; giải gói 2 lần \texttt{l2\_pkt\_id}/\texttt{FCS}; bọc \texttt{l2sw\_sb\_trans} và lọc khung cấm. & \texttt{l2sw\_sb\_trans} & Nạp \texttt{from\_mon\_\allowbreak fifo[1]} \\ \hline
+\texttt{E1--E2}: 8 tầng \texttt{scb} (Ref Model) & Bản sao TX (\texttt{ipid}) + \texttt{allcfg} & Giải gói, gắn \texttt{user/flow\_info}; đổi làn Unicast \texttt{cle\_ig\_sb}; lập lịch CoS \texttt{swf\_qm\_sb}; bypass \texttt{edit\_sb}. & \texttt{l2sw\_sb\_trans} & \texttt{P[0] $\to$ P[1]}, \texttt{Q[8]}, chờ tại \texttt{scb\_u\_fifo[1]} \\ \hline
+\texttt{end\_sb}: Hội tụ so khớp & \texttt{64$\times$scb\_u\_fifo} vs.\ \texttt{from\_mon\_fifo} & \texttt{search\_user\_id(DA,SA)} định vị FIFO; \texttt{user\_compare()} kiểm \texttt{pkt\_id} và so byte-by-byte. & \texttt{MATCHED} / \texttt{uvm\_error} & \texttt{P[1]-U[0] MATCHED}, 16/16 đạt \\ \hline
 \end{tabular}
 \end{table}
+\FloatBarrier
 
-Trên nền tảng kiến trúc khép kín gồm cấu hình tĩnh, mặt phẳng điều khiển \texttt{RGM}--\texttt{EUP}, kênh Ethernet song công \texttt{EVIP} và đường ống đối chiếu 11 tầng \texttt{Scoreboard}, Chương~\ref{ch:l2sw_e2e_flow} sẽ truy vết thực thi thực tế của \texttt{l2sw\_x8ports\_test} ở độ phân giải nano-giây qua \texttt{sim.log} cùng tám tệp nhật ký RTL và Scoreboard.
+% -------------------------------------------------------------------------
+\needspace{10\baselineskip}
+\subsection{Completion Synchronization, Shutdown and Reporting (\texttt{wait\_test\_done} \& \texttt{report\_phase})}\label{subsec:stage5_report}
+
+Do 8 \texttt{sequence} \texttt{test\_seq[0..7]} chạy bất đồng bộ bằng \texttt{fork...\allowbreak join\_none}, \texttt{l2sw\_base\_test} đồng bộ thời điểm kết thúc an toàn qua tác vụ \texttt{wait\_test\_done()} (chạy song song hai tiến trình \texttt{wait\_tx\_done()} và \texttt{wait\_rx\_done()}) trước khi hạ \texttt{objection} và đi vào chuỗi \texttt{shutdown\_phase} $\rightarrow$ \texttt{report\_phase} (Hình~\ref{fig:mini_wait_done}):
+
+\begin{figure}[htb]
+\centering
+\includegraphics[width=0.90\textwidth]{Input_picture/MINI_3_6_WAIT_DONE_FLOW.png}
+\caption{Luồng đồng bộ kết thúc \texttt{wait\_test\_done()} tại Giai đoạn 5: Vòng quét $20\ \mu\text{s}$, cổng thoát sạch 3 điều kiện, \textit{stall watchdog} và tổng kết \texttt{report\_phase()}.}
+\label{fig:mini_wait_done}
+\end{figure}
+\FloatBarrier
+
+\begin{itemize}
+    \item \textbf{Cơ chế quét định kỳ (\texttt{cfg\_scan\_timer = 20 us})}: Ngay sau khi mở khóa phát gói, cứ mỗi chu kỳ $20\ \mu\text{s}$ vòng kiểm tra lấy mẫu đồng thời cờ hoàn tất phát \texttt{transmit\_done()} cùng tổng số gói đã phát \texttt{tx\_cnt = sum\_pkt\_cnt()} từ \texttt{evip\_trf\_cfg}, đối chiếu với số gói thực tế \texttt{rx\_cnt = sum\_mon\_pkt\_cnt()} và số gói kỳ vọng \texttt{scb\_cnt = sum\_scb\_pkt\_cnt()} từ \texttt{end\_sb}.
+    \item \textbf{Đồng bộ TX và cổng thoát sạch 3 điều kiện}: Khi toàn bộ 16 gói ($1.048\text{ B}$) đã phát xong (\texttt{user\_trans\_rem = 0}), \texttt{wait\_tx\_done()} khóa lại \texttt{TOKEN\_STOP = 1} và in bảng thống kê TX. Song song đó, \texttt{wait\_rx\_done()} (bật khi \texttt{wait\_rx\_done\_enable = 1}) chỉ thoát sạch khi thỏa đồng thời cả ba điều kiện \texttt{(rx\_cnt >= tx\_cnt) \&\& \allowbreak tx\_done \&\& \allowbreak (rx\_cnt >= scb\_cnt)}. Do cả 16 gói hoàn tất so khớp ngay trong chu kỳ quét đầu tiên ($20\ \mu\text{s}$), bộ kiểm tra lập tức xác nhận đủ \texttt{16 >= 16} và hạ \texttt{objection} thoát \texttt{main\_phase}.
+    \item \textbf{\textit{Stall Watchdog} chống treo mô phỏng}: Nếu \texttt{rx\_cnt} không tăng qua các chu kỳ quét liên tiếp (gói bị kẹt hoặc rớt trong DUT), biến \texttt{timeout\_cnt} tự tăng $1$; vượt quá $5$ chu kỳ ($100\ \mu\text{s}$) sẽ phát \texttt{uvm\_warning}, và vượt ngưỡng \texttt{cfg\_timeout\_cnt\_max} ($6$ chu kỳ $= 120\ \mu\text{s}$ trên \texttt{l2sw\_x8ports\_test}, mặc định $10$) sẽ phát \texttt{uvm\_error} và ép thoát khỏi \texttt{main\_phase}.
+    \item \textbf{Chuỗi Shutdown và báo cáo \textit{Bottom-Up} tại \texttt{report\_phase}}: Sau khi lần lượt đi qua các pha đóng (\texttt{post\_main} $\rightarrow$ \texttt{pre\_shutdown} $\rightarrow$ \texttt{shutdown\_phase} bỏ qua \texttt{dut\_chk\_seq} do \texttt{check\_enable = 0} $\rightarrow$ \texttt{post\_shutdown}), UVM chạy \texttt{report\_phase()} theo chiều \textit{Bottom-Up}: in tổng kết lưu lượng từ \texttt{evip\_trf\_cfg}, thực thi \texttt{l2sw\_scb::\allowbreak report()} gồm \texttt{flush\_fifos()} (quét toàn bộ 64 \texttt{scb\_u\_fifo} và phát \texttt{uvm\_error} cho từng gói kỳ vọng còn tồn đọng chưa thu được từ DUT) cùng \texttt{report2string()} (xuất bảng \texttt{from\_dut / from\_scb / drop / match / mismatch} cho từng port), cuối cùng \texttt{uvm\_report\_server} tổng hợp số lỗi (\texttt{UVM\_ERROR = 0}, \texttt{UVM\_FATAL = 0}) và chốt \texttt{TEST RESULT: PASSED} trước \texttt{\$finish}.
+\end{itemize}
+\FloatBarrier
+
+Trên nền tảng kiến trúc testbench hoàn chỉnh và vòng đời thực thi sáu giai đoạn của kịch bản chuẩn \texttt{l2sw\_x8ports\_test}, Chương~\ref{ch:l2sw_x4ports} trình bày thiết kế, hiện thực và bằng chứng kiểm chứng cho kịch bản định tuyến tĩnh 4 cổng ngẫu nhiên \texttt{l2sw\_x4ports\_test}.

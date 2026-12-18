@@ -43,14 +43,14 @@ Cấu trúc của một \textbf{Traditional Testbench} bao gồm ba phần cơ b
 \begin{itemize}[leftmargin=1.5cm]
     \item \textbf{Stimulus:} Trực tiếp gán giá trị mức bit (\texttt{0}, \texttt{1}) theo từng chu kỳ clock lên các chân ngõ vào của \textbf{DUT} thông qua các khối thủ tục \texttt{initial}/\texttt{always}.
     \item \textbf{DUT (Design Under Test):} Khối thiết kế phần cứng RTL cần kiểm chứng.
-    \item \textbf{Monitor:} Quan sát trực tiếp các chân tín hiệu ngõ ra của \textbf{DUT}, xuất log bằng \texttt{\$display} hoặc dựa vào kỹ sư kiểm tra thủ công trên cửa sổ dạng sóng (\textit{waveform}).
+    \item \textbf{Monitor:} Quan sát trực tiếp các chân tín hiệu ngõ ra của \textbf{DUT}, xuất log bằng \texttt{\$display} hoặc dựa vào kỹ sư kiểm tra thủ công trên cửa sổ \textit{waveform}.
 \end{itemize}
 
 \noindent\textbf{Đánh giá đặc điểm và hạn chế:}
 \begin{itemize}[leftmargin=1.5cm]
-    \item \textbf{Chỉ phù hợp với thiết kế đơn giản (\textit{Simple design}):} Khi mạch chỉ có vài thanh ghi hoặc máy trạng thái nhỏ, việc viết kịch bản điều khiển từng chân tín hiệu diễn ra khá nhanh.
+    \item \textbf{Chỉ phù hợp với thiết kế đơn giản (\textit{Simple design}):} Khi mạch chỉ có vài thanh ghi hoặc \textit{FSM} nhỏ, việc viết kịch bản điều khiển từng chân tín hiệu diễn ra khá nhanh.
     \item \textbf{Thao tác thuần túy ở mức chân tín hiệu (\textit{External pins only}):} Mọi kịch bản kích thích đầu vào lẫn phép đo kết quả đầu ra đều gắn chặt với chi tiết giao thức mức vật lý (\textit{cycle-by-cycle pin toggling}).
-    \item \textbf{Khả năng tái sử dụng cực kỳ thấp (\textit{Highly non-reusable}):} Do dữ liệu kiểm tra (\textit{what to send}) và cách thức lái xung tín hiệu (\textit{how to drive pins}) bị trộn lẫn vào nhau, chỉ cần giao diện cổng của \textbf{DUT} thay đổi nhỏ hoặc chuyển sang dự án khác là gần như phải viết lại toàn bộ testbench từ đầu. Ngoài ra, mô hình này thiếu hẳn cơ chế tự động đối chiếu kết quả (\textit{self-checking}) và không đo lường được mức độ bao phủ các tính năng đã kiểm tra.
+    \item \textbf{Khả năng tái sử dụng cực kỳ thấp (\textit{Highly non-reusable}):} Do dữ liệu kiểm tra (\textit{what to send}) và cách thức lái xung tín hiệu (\textit{how to drive pins}) bị trộn lẫn vào nhau, chỉ cần \texttt{interface} của \textbf{DUT} thay đổi nhỏ hoặc chuyển sang dự án khác là gần như phải viết lại toàn bộ testbench từ đầu. Ngoài ra, mô hình này thiếu hẳn cơ chế tự động đối chiếu kết quả (\textit{self-checking}) và không đo lường được mức độ bao phủ các tính năng đã kiểm tra.
 \end{itemize}
 
 % -------------------------------------------------------------------------
@@ -123,8 +123,8 @@ Nguyên lý vận hành và vai trò của từng phân tầng trong \textbf{Adv
     Đóng vai trò cầu nối chuyển đổi hai chiều giữa thế giới đối tượng \textit{Transaction level} và các chân tín hiệu vật lý của \textbf{DUT}:
     \begin{itemize}
         \item \textbf{Driver:} Nhận đối tượng \textit{transaction} từ \textbf{Stimulus gen}, giải mã và điều khiển các chân tín hiệu đầu vào của \textbf{DUT} theo đúng quy tắc thời gian (\textit{timing diagram}) của giao thức phần cứng.
-        \item \textbf{Responder:} Đóng vai trò thực thể phản hồi phía đầu ra hoặc phía tớ (\textit{slave/peripheral model}), giao tiếp hai chiều với ngõ ra của \textbf{DUT} (ví dụ cấp tín hiệu bắt tay \texttt{ready}/\texttt{ack} hoặc trả dữ liệu đọc khi \textbf{DUT} khởi tạo giao dịch).
-        \item \textbf{Monitor (Input \& Output Monitors):} Hoạt động hoàn toàn thụ động (\textit{passive} -- chỉ quan sát, tuyệt đối không lái tín hiệu làm ảnh hưởng \textbf{DUT}). Hai khối \textbf{Monitor} liên tục lấy mẫu các chân tín hiệu ở giao diện vào và giao diện ra của \textbf{DUT}, gom nhóm lại thành các đối tượng \textit{transaction} hoàn chỉnh rồi chuyển lên cho \textbf{Scoreboard} và \textbf{Coverage}.
+        \item \textbf{Responder:} Đóng vai trò thực thể phản hồi phía đầu ra hoặc phía \textit{slave/peripheral}, giao tiếp hai chiều với ngõ ra của \textbf{DUT} (ví dụ cấp tín hiệu \textit{handshake} \texttt{ready}/\texttt{ack} hoặc trả dữ liệu đọc khi \textbf{DUT} khởi tạo giao dịch).
+        \item \textbf{Monitor (Input \& Output Monitors):} Hoạt động hoàn toàn thụ động (\textit{passive} -- chỉ quan sát, tuyệt đối không lái tín hiệu làm ảnh hưởng \textbf{DUT}). Hai khối \textbf{Monitor} liên tục lấy mẫu các chân tín hiệu ở \texttt{interface} vào và \texttt{interface} ra của \textbf{DUT}, gom nhóm lại thành các đối tượng \textit{transaction} hoàn chỉnh rồi chuyển lên cho \textbf{Scoreboard} và \textbf{Coverage}.
     \end{itemize}
 \end{enumerate}
 
@@ -144,7 +144,7 @@ Bảng~\ref{tab:tb_overview_cmp} tổng hợp những cải tiến cốt lõi kh
 \textbf{Tạo kịch bản (\textit{Stimulus})} & Viết thủ công từng kịch bản cố định (\textit{Directed test}). & Tự động hóa cao với đối tượng giao dịch \& \textit{Constrained-Random}. \\ \hline
 \textbf{Kiểm tra kết quả} & Quan sát sóng (\textit{waveform}) hoặc đọc log thủ công. & Tự động kiểm tra đầu-cuối thông qua \textbf{Scoreboard}. \\ \hline
 \textbf{Đo lường độ hoàn thiện} & Không đo được độ phủ tính năng chức năng. & Định lượng chính xác bằng khối \textbf{Functional Coverage}. \\ \hline
-\textbf{Khả năng tái sử dụng (\textit{Reusability})} & Rất thấp; thay đổi chân tín hiệu phải sửa toàn bộ bài test. & Rất cao; khi đổi giao diện vật lý chỉ cần cập nhật tầng \textbf{Pin level} (\textit{Driver/Monitor}), giữ nguyên tầng \textbf{Transaction level}. \\ \hline
+\textbf{Khả năng tái sử dụng (\textit{Reusability})} & Rất thấp; thay đổi chân tín hiệu phải sửa toàn bộ bài test. & Rất cao; khi đổi \texttt{interface} vật lý chỉ cần cập nhật tầng \textbf{Pin level} (\textit{Driver/Monitor}), giữ nguyên tầng \textbf{Transaction level}. \\ \hline
 \end{tabular}
 \end{table}
 
@@ -1121,7 +1121,7 @@ Lập trình hướng đối tượng (\textit{Object-Oriented Programming -- OO
 Một \textbf{\texttt{class}} đóng gói chung dữ liệu thành viên (\textbf{class properties}) và các chương trình con \texttt{function}/\texttt{task} thao tác trên dữ liệu đó (\textbf{methods}). Quá trình khởi tạo và sử dụng một thực thể lớp (\textbf{object}) gồm hai bước tách biệt (Hình~\ref{fig:sv_handle_object}):
 \begin{enumerate}[leftmargin=1.5cm]
     \item \textbf{Khai báo biến tham chiếu (\textit{Object Handle}):} Câu lệnh \texttt{Packet pkt;} chỉ mới tạo ra một con trỏ tham chiếu mang giá trị mặc định là \textbf{\texttt{null}} (chưa cấp phát vùng nhớ đối tượng; truy xuất \texttt{pkt.addr} lúc này sẽ gây lỗi \textit{Null pointer dereference}).
-    \item \textbf{Cấp phát đối tượng qua hàm tạo \texttt{new()} (\textit{Class Constructor}):} Gọi \texttt{pkt = new(...);} để cấp phát vùng nhớ cho \textit{object}, khởi tạo giá trị các thuộc tính và gán địa chỉ đối tượng đó cho handle \texttt{pkt}. Sau bước này, các thuộc tính và phương thức được truy cập qua dấu chấm (\texttt{pkt.addr}, \texttt{pkt.display()}).
+    \item \textbf{Cấp phát đối tượng qua \textit{constructor} \texttt{new()}:} Gọi \texttt{pkt = new(...);} để cấp phát vùng nhớ cho \textit{object}, khởi tạo giá trị các thuộc tính và gán địa chỉ đối tượng đó cho handle \texttt{pkt}. Sau bước này, các thuộc tính và phương thức được truy cập qua dấu chấm (\texttt{pkt.addr}, \texttt{pkt.display()}).
 \end{enumerate}
 
 \begin{figure}[H]
@@ -1159,12 +1159,12 @@ Một \textbf{\texttt{class}} đóng gói chung dữ liệu thành viên (\textb
 
 \noindent\textbf{Các quy tắc quan trọng của \texttt{new()}, từ khóa \texttt{this} và thu hồi bộ nhớ:}
 \begin{itemize}[leftmargin=1.5cm]
-    \item \textbf{Đặc điểm của hàm tạo \texttt{function new()}:} Không khai báo kiểu trả về (kể cả \texttt{void}); mỗi lớp chỉ có tối đa một hàm \texttt{new()} (nếu không viết, trình biên dịch tự sinh hàm \texttt{new()} rỗng mặc định) và có thể nhận đối số để tùy biến giá trị thuộc tính ngay lúc tạo đối tượng.
+    \item \textbf{Đặc điểm của \textit{constructor} \texttt{function new()}:} Không khai báo kiểu trả về (kể cả \texttt{void}); mỗi lớp chỉ có tối đa một hàm \texttt{new()} (nếu không viết, trình biên dịch tự sinh hàm \texttt{new()} rỗng mặc định) và có thể nhận đối số để tùy biến giá trị thuộc tính ngay lúc tạo đối tượng.
     \item \textbf{Từ khóa \texttt{this}:} Tham chiếu tường minh tới chính đối tượng hiện tại đang gọi phương thức, thường dùng để phân biệt biến thành viên của lớp với đối số hàm trùng tên (ví dụ: \texttt{this.addr = addr;}).
     \item \textbf{Tự động dọn rác (\textit{Automatic Garbage Collection}):} SystemVerilog không cần lệnh hủy thủ công như \texttt{delete}/\texttt{free}. Khi một handle được trỏ sang đối tượng mới (\texttt{pkt = new(8'h01);}) hoặc gán về \texttt{pkt = null;}, mọi đối tượng cũ không còn bất kỳ handle nào tham chiếu tới sẽ được bộ mô phỏng tự động giải phóng bộ nhớ.
 \end{itemize}
 
-\begin{lstlisting}[caption={Định nghĩa class, hàm tạo new() có đối số, từ khóa this và truy xuất qua handle.}]
+\begin{lstlisting}[caption={Định nghĩa class, constructor new() có đối số, từ khóa this và truy xuất qua handle.}]
 class Packet;
     bit [3:0] command; // Class properties
     bit [7:0] addr;
@@ -2123,7 +2123,7 @@ endmodule
 \end{lstlisting}
 
 \subsection{Abstract Classes (\texttt{virtual class}) \& \texttt{pure virtual} Methods}
-Khi thiết kế kiến trúc kiểm chứng chuẩn hóa (như bộ khung UVM), kỹ sư thường cần một lớp khuôn mẫu định nghĩa sẵn giao diện chung nhưng không bao giờ cho phép khởi tạo trực tiếp thành đối tượng độc lập. SystemVerilog giải quyết nhu cầu này bằng \textbf{lớp trừu tượng (\textit{Abstract Class})} khai báo với cụm từ khóa \textbf{\texttt{virtual class}}:
+Khi thiết kế kiến trúc kiểm chứng chuẩn hóa (như bộ khung UVM), kỹ sư thường cần một lớp khuôn mẫu định nghĩa sẵn \textit{interface} chung nhưng không bao giờ cho phép khởi tạo trực tiếp thành đối tượng độc lập. SystemVerilog giải quyết nhu cầu này bằng \textbf{lớp trừu tượng (\textit{Abstract Class})} khai báo với cụm từ khóa \textbf{\texttt{virtual class}}:
 \begin{itemize}
     \item \textbf{Cấm khởi tạo trực tiếp:} Mọi lời gọi \texttt{new()} trực tiếp trên biến kiểu \texttt{virtual class} đều gây lỗi biên dịch; lớp trừu tượng chỉ có thể được kế thừa (\texttt{extends}) bởi các lớp con cụ thể (nhưng vẫn được dùng làm biến \textit{handle} đa hình trỏ tới đối tượng lớp con).
     \item \textbf{Phân biệt Empty \texttt{virtual} Method và \texttt{pure virtual} Method:}
@@ -2254,7 +2254,7 @@ Tổng hợp toàn bộ các kỹ thuật hướng đối tượng từ Mục~1.
 
 \subsection{Stimulus Methodologies: Directed vs. Constrained-Random}
 
-Trong kiểm chứng chức năng (\textit{Functional Verification}), phương pháp tạo tác nhân kích thích (\textit{stimulus generation}) quyết định trực tiếp tốc độ đạt độ phủ và khả năng phát hiện lỗi tiềm ẩn (Hình~\ref{fig:sv_random_methodology}a):
+Trong kiểm chứng chức năng (\textit{Functional Verification}), phương pháp sinh \textit{stimulus} quyết định trực tiếp tốc độ đạt độ phủ và khả năng phát hiện lỗi tiềm ẩn (Hình~\ref{fig:sv_random_methodology}a):
 \begin{itemize}
     \item \textbf{Directed Testing}: Kỹ sư chủ động xác định trước từng vector ngõ vào và kết quả kỳ vọng tương ứng. Phương pháp này dự đoán được chính xác hành vi, dễ gỡ lỗi (\textit{debug}), ít dư thừa và phù hợp cho giai đoạn kiểm tra khởi động (\textit{bring-up}) hoặc thiết kế nhỏ, nhưng tốn nhiều công sức viết kịch bản thủ công khi không gian trạng thái lớn.
     \item \textbf{Random Testing}: Trình mô phỏng tự động sinh các giao dịch ngẫu nhiên để chạm tới những trường hợp góc (\textit{corner cases}) khó hình dung trước, được chia thành hai hướng tiếp cận:
@@ -2385,7 +2385,7 @@ Bên cạnh ngẫu nhiên hóa theo đối tượng, SystemVerilog cung cấp c�
         P(\text{branch } i) = \frac{w_i}{\sum_{k=1}^{n} w_k}
     \]
     Nhánh có trọng số bằng \texttt{0} sẽ không bao giờ được chọn; nếu toàn bộ trọng số đều bằng \texttt{0}, không nhánh nào thực thi và trình mô phỏng phát cảnh báo lúc chạy.
-    \item \textbf{Random Stability \& Seeding}: Bộ sinh số giả ngẫu nhiên (\textit{PRNG}) của SystemVerilog hoàn toàn tất định theo hạt giống khởi tạo (\textit{seed}). Giữ nguyên \textit{seed} giúp tái hiện chính xác 100\% chuỗi sự kiện gây lỗi để gỡ lỗi (\textit{reproducible debugging}), trong khi thay đổi \textit{seed} từ dòng lệnh (ví dụ \texttt{vsim -sv\_seed <N>} trên QuestaSim hoặc \texttt{simv +ntb\_random\_seed=<N>} trên Synopsys VCS) giúp mở rộng độ phủ qua nhiều lần chạy hồi quy (\textit{regression}) mà không cần biên dịch lại mã nguồn.
+    \item \textbf{Random Stability \& Seeding}: Bộ \textit{PRNG} của SystemVerilog hoàn toàn tất định theo \textit{seed} khởi tạo. Giữ nguyên \textit{seed} giúp tái hiện chính xác 100\% chuỗi sự kiện gây lỗi để gỡ lỗi (\textit{reproducible debugging}), trong khi thay đổi \textit{seed} từ dòng lệnh (ví dụ \texttt{vsim -sv\_seed <N>} trên QuestaSim hoặc \texttt{simv +ntb\_random\_seed=<N>} trên Synopsys VCS) giúp mở rộng độ phủ qua nhiều lần chạy hồi quy (\textit{regression}) mà không cần biên dịch lại mã nguồn.
 \end{itemize}
 
 \begin{table}[H]
@@ -2398,7 +2398,7 @@ Bên cạnh ngẫu nhiên hóa theo đối tượng, SystemVerilog cung cấp c�
 \hline
 \textbf{System Function} & \textbf{Return Type} & \textbf{Đặc điểm hoạt động} \\ \hline
 \texttt{\$random([seed])} & \texttt{signed [31:0]} & Sinh số nguyên 32-bit \textbf{có dấu} (kế thừa từ chuẩn cũ, ít ưu tiên hơn \texttt{\$urandom} trong testbench OOP). \\ \hline
-\texttt{\$urandom([seed])} & \texttt{int unsigned} & Sinh số nguyên 32-bit \textbf{không dấu} phân phối đều, tuân thủ cơ chế ổn định hạt giống luồng (\textit{thread stability}). \\ \hline
+\texttt{\$urandom([seed])} & \texttt{int unsigned} & Sinh số nguyên 32-bit \textbf{không dấu} phân phối đều, tuân thủ cơ chế \textit{thread stability}. \\ \hline
 \texttt{\$urandom\_range(max, min=0)} & \texttt{int unsigned} & Sinh số không dấu nằm trong đoạn \texttt{[min:max]}; nếu \texttt{min} bị lược bỏ thì mặc định bằng \texttt{0} (tự đảo nếu \texttt{min > max}). \\ \hline
 \end{tabular}
 \end{table}
@@ -2606,8 +2606,8 @@ endmodule
 \begin{tabular}{|p{3.9cm}|p{5.5cm}|p{5.8cm}|}
 \hline
 \textbf{Tiêu chí} & \textbf{Immediate Assertion} & \textbf{Concurrent Assertion} \\ \hline
-\textbf{Mô hình thời gian} & Phi thời gian (\textit{non-temporal}), kiểm tra tức thời tương tự lệnh \texttt{if}. & Chuỗi thời gian (\textit{temporal}), kiểm tra quan hệ tín hiệu qua nhiều chu kỳ xung nhịp. \\ \hline
-\textbf{Cơ chế lấy mẫu} & Đánh giá ngay giá trị hiện hành khi luồng thủ tục chạy qua (dễ nhạy cảm với \textit{glitch} nếu đặt ở mạch tổ hợp). & Lấy mẫu đồng bộ theo cạnh xung nhịp tại vùng \textit{Preponed} (loại bỏ hoàn toàn hiện tượng đua tín hiệu). \\ \hline
+\textbf{Mô hình thời gian} & Phi thời gian (\textit{non-temporal}), kiểm tra tức thời tương tự lệnh \texttt{if}. & Chuỗi thời gian (\textit{temporal}), kiểm tra quan hệ tín hiệu qua nhiều chu kỳ \texttt{clock}. \\ \hline
+\textbf{Cơ chế lấy mẫu} & Đánh giá ngay giá trị hiện hành khi luồng thủ tục chạy qua (dễ nhạy cảm với \textit{glitch} nếu đặt ở mạch tổ hợp). & Lấy mẫu đồng bộ theo cạnh \texttt{clock} tại vùng \textit{Preponed} (loại bỏ hoàn toàn hiện tượng đua tín hiệu). \\ \hline
 \textbf{Vị trí đặt hợp lệ} & Bên trong khối thủ tục (\texttt{initial}, \texttt{always}, \texttt{task}, \texttt{function}). & Trực tiếp trong \texttt{module}, \texttt{interface}, \texttt{program} (hoặc gắn ngoài qua \texttt{bind}). \\ \hline
 \end{tabular}
 \end{table}
@@ -2631,12 +2631,12 @@ endmodule
 
 Một \textbf{Concurrent Assertion} hoàn chỉnh được xây dựng phân lớp từ thấp lên cao (Hình~\ref{fig:sv_sva_timing}a) kết hợp toán tử trễ chu kỳ \texttt{\#\#N} (hoặc khoảng chu kỳ \texttt{\#\#[m:n]}):
 \begin{enumerate}
-    \item \textbf{Khối \texttt{sequence}}: Đóng gói một chuỗi sự kiện Boolean nối tiếp qua các cạnh xung nhịp, ví dụ \texttt{req \#\#1 ack \#\#1 !req} biểu diễn \texttt{req} tích cực ở cạnh xung hiện tại, \texttt{ack} lên \texttt{1} ở cạnh kế tiếp và \texttt{req} hạ xuống \texttt{0} ở cạnh tiếp theo.
-    \item \textbf{Khối \texttt{property}}: Kết hợp một hoặc nhiều \texttt{sequence} cùng sự kiện xung nhịp lấy mẫu \texttt{@(posedge clk)}, điều kiện hủy khi reset \texttt{disable iff (!rst\_n)} và toán tử kéo theo (\textit{implication}).
+    \item \textbf{Khối \texttt{sequence}}: Đóng gói một chuỗi sự kiện Boolean nối tiếp qua các cạnh \texttt{clock}, ví dụ \texttt{req \#\#1 ack \#\#1 !req} biểu diễn \texttt{req} tích cực ở cạnh \texttt{clock} hiện tại, \texttt{ack} lên \texttt{1} ở cạnh kế tiếp và \texttt{req} hạ xuống \texttt{0} ở cạnh tiếp theo.
+    \item \textbf{Khối \texttt{property}}: Kết hợp một hoặc nhiều \texttt{sequence} cùng sự kiện \texttt{clock} lấy mẫu \texttt{@(posedge clk)}, điều kiện hủy khi reset \texttt{disable iff (!rst\_n)} và toán tử kéo theo (\textit{implication}).
     \item \textbf{Verification Directives}: Kích hoạt kiểm tra bằng \texttt{assert property} (bắt lỗi vi phạm), \texttt{cover property} (ghi nhận độ phủ kịch bản giao thức) hoặc \texttt{assume property} (ràng buộc ngõ vào cho kiểm chứng hình thức).
 \end{enumerate}
 
-Nếu kiểm tra trực tiếp một \texttt{sequence} trần không có điều kiện kích hoạt, trình mô phỏng sẽ khởi chạy kiểm tra ở \textbf{mọi cạnh xung nhịp} và báo lỗi giả ngay khi bus đang rỗi (\texttt{req == 0}). Để chỉ kích hoạt đánh giá khi vế tiền đề (\textit{antecedent}) khớp, SVA cung cấp hai toán tử kéo theo (Hình~\ref{fig:sv_sva_timing}b):
+Nếu kiểm tra trực tiếp một \texttt{sequence} trần không có điều kiện kích hoạt, trình mô phỏng sẽ khởi chạy kiểm tra ở \textbf{mọi cạnh \texttt{clock}} và báo lỗi giả ngay khi bus đang rỗi (\texttt{req == 0}). Để chỉ kích hoạt đánh giá khi vế tiền đề (\textit{antecedent}) khớp, SVA cung cấp hai toán tử kéo theo (Hình~\ref{fig:sv_sva_timing}b):
 \begin{itemize}
     \item \textbf{Overlapping Implication (\texttt{|->})}: Khi tiền đề khớp tại cạnh xung $T_k$, vế hệ quả (\textit{consequent}) được bắt đầu đánh giá \textbf{ngay tại chính cạnh xung $T_k$ đó}.
     \item \textbf{Non-Overlapping Implication (\texttt{|=>})}: Khi tiền đề khớp tại cạnh xung $T_k$, vế hệ quả được đánh giá bắt đầu từ \textbf{cạnh xung kế tiếp $T_{k+1}$} (tương đương \texttt{|-> \#\#1}).
@@ -2707,9 +2707,9 @@ Nếu kiểm tra trực tiếp một \texttt{sequence} trần không có điều
 
 \subsection{Sampled-Value Functions (\texttt{\$stable}, \texttt{\$rose}) \& Protocol Checking}
 
-Để kiểm tra sự biến thiên trạng thái giữa chu kỳ hiện tại và các chu kỳ trước mà không cần viết máy trạng thái phụ trợ, SVA trang bị bộ hàm hệ thống lấy mẫu (\textit{sampled-value system functions}) cùng cơ chế gắn kết không xâm lấn \texttt{bind}:
+Để kiểm tra sự biến thiên trạng thái giữa chu kỳ hiện tại và các chu kỳ trước mà không cần viết \textit{FSM} phụ trợ, SVA trang bị bộ hàm hệ thống lấy mẫu (\textit{sampled-value system functions}) cùng cơ chế gắn kết không xâm lấn \texttt{bind}:
 \begin{itemize}
-    \item \textbf{Nhóm hàm lấy mẫu lịch sử}: \texttt{\$rose(sig)} trả về \texttt{1} khi bit LSB chuyển từ \texttt{0} lên \texttt{1}; \texttt{\$fell(sig)} phát hiện cạnh xuống từ \texttt{1} về \texttt{0}; \texttt{\$stable(sig)} trả về \texttt{1} nếu giá trị biểu thức giữ nguyên không đổi so với chu kỳ xung nhịp liền trước; và \texttt{\$past(expr, N)} truy xuất giá trị đã lấy mẫu cách đó $N$ chu kỳ (mặc định $N=1$).
+    \item \textbf{Nhóm hàm lấy mẫu lịch sử}: \texttt{\$rose(sig)} trả về \texttt{1} khi bit LSB chuyển từ \texttt{0} lên \texttt{1}; \texttt{\$fell(sig)} phát hiện cạnh xuống từ \texttt{1} về \texttt{0}; \texttt{\$stable(sig)} trả về \texttt{1} nếu giá trị biểu thức giữ nguyên không đổi so với chu kỳ \texttt{clock} liền trước; và \texttt{\$past(expr, N)} truy xuất giá trị đã lấy mẫu cách đó $N$ chu kỳ (mặc định $N=1$).
     \item \textbf{Toán tử lặp \& Gắn kết \texttt{bind}}: Chuỗi dài được viết gọn bằng lặp liên tiếp \texttt{s[*n]} (\textit{consecutive}), lặp tới đích \texttt{s[->n]} (\textit{goto}) hoặc lặp không liên tiếp \texttt{s[=n]}; câu lệnh \texttt{bind <dut\_module> <sva\_checker> inst (.*);} cho phép gắn module chứa SVA vào bên trong RTL mà không cần chỉnh sửa mã nguồn thiết kế.
 \end{itemize}
 
@@ -2755,7 +2755,7 @@ endmodule
     \item \textbf{Functional Coverage (FC)}: Do kỹ sư kiểm chứng chủ động mô hình hóa dựa trên kế hoạch kiểm chứng (\textit{Verification Plan}) và các gói giao dịch (\textit{transactions}), xác nhận xem mọi kịch bản chức năng và giá trị biên yêu cầu đã thực sự xuất hiện trong mô phỏng hay chưa.
 \end{itemize}
 
-Trong SystemVerilog, mô hình độ phủ chức năng được đóng gói trong khối \texttt{covergroup}, bên trong chứa một hoặc nhiều \texttt{coverpoint} và \texttt{cross}. Một \texttt{covergroup} bắt buộc phải được khởi tạo bằng hàm \texttt{new()} mới bắt đầu thu thập dữ liệu, thông qua sự kiện xung nhịp khai báo sẵn (ví dụ \texttt{covergroup cg @(posedge valid);}) hoặc gọi tường minh phương thức dựng sẵn \texttt{cg\_inst.sample()}. Mỗi \texttt{coverpoint} chia miền giá trị lấy mẫu thành các ngăn chứa (\textit{bins}) theo Bảng~\ref{tab:sv_fc_bins} (nếu không khai báo tường minh, trình mô phỏng tự động tạo các ngăn \texttt{auto[...]} tối đa theo \texttt{auto\_bin\_max}, mặc định 64 ngăn).
+Trong SystemVerilog, mô hình độ phủ chức năng được đóng gói trong khối \texttt{covergroup}, bên trong chứa một hoặc nhiều \texttt{coverpoint} và \texttt{cross}. Một \texttt{covergroup} bắt buộc phải được khởi tạo bằng hàm \texttt{new()} mới bắt đầu thu thập dữ liệu, thông qua sự kiện \texttt{clock} khai báo sẵn (ví dụ \texttt{covergroup cg @(posedge valid);}) hoặc gọi tường minh phương thức dựng sẵn \texttt{cg\_inst.sample()}. Mỗi \texttt{coverpoint} chia miền giá trị lấy mẫu thành các ngăn chứa (\textit{bins}) theo Bảng~\ref{tab:sv_fc_bins} (nếu không khai báo tường minh, trình mô phỏng tự động tạo các ngăn \texttt{auto[...]} tối đa theo \texttt{auto\_bin\_max}, mặc định 64 ngăn).
 
 \begin{table}[H]
 \centering
@@ -2896,7 +2896,7 @@ Khi cần xác nhận hai hay nhiều thuộc tính xảy ra \textbf{đồng th�
     \draw[->, very thick, green!45!black] (mrg.east) -- (outu.west);
 \end{tikzpicture}
 \vspace{-2.5mm}
-\caption{Ma trận tổ hợp \texttt{cross} sử dụng \texttt{binsof}/\texttt{intersect} (a) và kiến trúc nhúng \texttt{covergroup} trong \texttt{scoreboard} kết hợp gộp cơ sở dữ liệu độ phủ hồi quy (b).}
+\caption{Ma trận tổ hợp \texttt{cross} sử dụng \texttt{binsof}/\texttt{intersect} (a) và kiến trúc nhúng \texttt{covergroup} trong \texttt{scoreboard} kết hợp gộp \textit{coverage database} hồi quy (b).}
 \label{fig:sv_fc_cross_scb}
 \end{figure}
 
@@ -2922,9 +2922,9 @@ endgroup
 
 Trong kiến trúc testbench hướng đối tượng phân tầng, \texttt{covergroup} hiếm khi đặt rời rạc ở mức tín hiệu mà thường được nhúng trực tiếp vào lớp \texttt{scoreboard} (hoặc bộ thu thập độ phủ chuyên biệt) theo luồng dữ liệu chuẩn trên Hình~\ref{fig:sv_fc_cross_scb}b:
 \begin{enumerate}
-    \item \textbf{Thu thập thụ động từ \texttt{Monitor}}: Thành phần \texttt{monitor} quan sát thụ động giao diện vật lý (\texttt{interface}), chuyển đổi chuỗi xung mức chân (\textit{pin level}) thành đối tượng giao dịch (\textit{transaction object}) rồi gửi sang \texttt{scoreboard} qua \texttt{mailbox} (\texttt{m2s\_mb}).
-    \item \textbf{Khởi tạo trong \texttt{new()} \& gọi \texttt{sample()}}: Khối \texttt{covergroup} khai báo bên trong lớp \textbf{bắt buộc} phải được cấp phát \texttt{cg\_name = new();} ngay trong hàm tạo \texttt{function new()} của lớp chứa. Mỗi khi nhận giao dịch mới và cờ bật độ phủ (\texttt{en\_fc}) tích cực, \texttt{scoreboard} cập nhật biến mẫu và gọi \texttt{cg\_name.sample()}.
-    \item \textbf{Regression Coverage Merging (\texttt{UCDB})}: Mỗi kịch bản kiểm tra đơn lẻ thường chỉ kích hoạt một tập con chế độ hoạt động và xuất ra một tệp cơ sở dữ liệu độ phủ riêng (ví dụ \texttt{.ucdb} trên QuestaSim). Khi chạy hồi quy nhiều bài kiểm tra, công cụ gộp (\textit{coverage merge}) hợp nhất toàn bộ các tệp \texttt{.ucdb} thành một báo cáo tổng hợp duy nhất để đánh giá mục tiêu hoàn thành 100\% độ phủ chức năng.
+    \item \textbf{Thu thập thụ động từ \texttt{Monitor}}: Thành phần \texttt{monitor} quan sát thụ động \texttt{interface} vật lý, chuyển đổi chuỗi xung mức chân (\textit{pin level}) thành đối tượng giao dịch (\textit{transaction object}) rồi gửi sang \texttt{scoreboard} qua \texttt{mailbox} (\texttt{m2s\_mb}).
+    \item \textbf{Khởi tạo trong \texttt{new()} \& gọi \texttt{sample()}}: Khối \texttt{covergroup} khai báo bên trong lớp \textbf{bắt buộc} phải được cấp phát \texttt{cg\_name = new();} ngay trong \textit{constructor} \texttt{function new()} của lớp chứa. Mỗi khi nhận giao dịch mới và cờ bật độ phủ (\texttt{en\_fc}) tích cực, \texttt{scoreboard} cập nhật biến mẫu và gọi \texttt{cg\_name.sample()}.
+    \item \textbf{Regression Coverage Merging (\texttt{UCDB})}: Mỗi kịch bản kiểm tra đơn lẻ thường chỉ kích hoạt một tập con chế độ hoạt động và xuất ra một file \textit{coverage database} riêng (ví dụ \texttt{.ucdb} trên QuestaSim). Khi chạy hồi quy nhiều bài kiểm tra, công cụ gộp (\textit{coverage merge}) hợp nhất toàn bộ các tệp \texttt{.ucdb} thành một báo cáo tổng hợp duy nhất để đánh giá mục tiêu hoàn thành 100\% độ phủ chức năng.
 \end{enumerate}
 
 \begin{lstlisting}[language=SystemVerilog, caption={Nhúng \texttt{covergroup} vào lớp \texttt{scoreboard} để đo độ phủ theo giao dịch.}]

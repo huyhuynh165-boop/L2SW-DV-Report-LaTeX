@@ -96,7 +96,7 @@ Thư viện chuẩn \texttt{uvm\_pkg} tổ chức toàn bộ các lớp xoay qua
     \item \textbf{\texttt{uvm\_component} (nhánh cấu trúc bán tĩnh)}: Kế thừa qua \texttt{uvm\_report\_object} (bổ sung cơ chế quản lý báo cáo \texttt{uvm\_info}/\texttt{uvm\_error}). Mọi thành phần \texttt{uvm\_component} được định danh duy nhất trên cây phân cấp bằng đường dẫn chuỗi (như \texttt{"uvm\_test\_top.env.agt.drv"}) và vận hành song song theo dòng chảy pha (\texttt{uvm\_phase}).
 \end{enumerate}
 
-\textbf{Sự khác biệt cốt lõi giữa \texttt{uvm\_object} và \texttt{uvm\_component}}: Đối tượng \texttt{uvm\_object} có vòng đời tạm thời (\textit{transient}), hàm tạo chỉ nhận một tham số tên \texttt{new(string name = "")} và \textbf{không} tham gia vào các pha UVM. Ngược lại, \texttt{uvm\_component} gắn cố định vào cây kiến trúc testbench suốt thời gian mô phỏng thông qua con trỏ lớp cha trong hàm tạo \texttt{new(string name, uvm\_component parent)}, tự động thực thi đồng bộ qua tất cả các pha điều phối.
+\textbf{Sự khác biệt cốt lõi giữa \texttt{uvm\_object} và \texttt{uvm\_component}}: Đối tượng \texttt{uvm\_object} có vòng đời tạm thời (\textit{transient}), \textit{constructor} chỉ nhận một tham số tên \texttt{new(string name = "")} và \textbf{không} tham gia vào các pha UVM. Ngược lại, \texttt{uvm\_component} gắn cố định vào cây kiến trúc testbench suốt thời gian mô phỏng thông qua con trỏ lớp cha trong \textit{constructor} \texttt{new(string name, uvm\_component parent)}, tự động thực thi đồng bộ qua tất cả các pha điều phối.
 
 \begin{figure}[H]
 \centering
@@ -172,13 +172,13 @@ Mỗi dự án kiểm chứng cấp IP hoặc SoC cũng như mọi khối VIP th
 \texttt{uvm\_sequencer} & \texttt{uvm\_component} & Bộ điều phối trung gian phân xử và chuyển tiếp luồng giao dịch từ một hoặc nhiều \texttt{uvm\_sequence} xuống \texttt{uvm\_driver}. \\ \hline
 \texttt{uvm\_driver} & \texttt{uvm\_component} & Nhận từng gói \texttt{uvm\_sequence\_item} từ \texttt{sequencer} và điều khiển tín hiệu mức chân lên \texttt{DUT} thông qua \texttt{virtual interface}. \\ \hline
 \texttt{uvm\_monitor} & \texttt{uvm\_component} & Lấy mẫu \textbf{thụ động} tín hiệu \texttt{DUT} qua \texttt{virtual interface} (tuyệt đối không lái tín hiệu), tái tạo lại đối tượng \texttt{uvm\_sequence\_item} và phát sang \texttt{scoreboard}. \\ \hline
-\texttt{uvm\_scoreboard} & \texttt{uvm\_component} & Bộ kiểm tra tính đúng đắn chức năng và toàn vẹn dữ liệu của \texttt{DUT} bằng cách đối chiếu gói thực tế thu được với mô hình tham chiếu. \\ \hline
+\texttt{uvm\_scoreboard} & \texttt{uvm\_component} & Bộ kiểm tra tính đúng đắn chức năng và toàn vẹn dữ liệu của \texttt{DUT} bằng cách đối chiếu gói thực tế thu được với \textit{reference model}. \\ \hline
 \texttt{uvm\_sequence\_item} & \texttt{uvm\_object} & Đơn vị gói dữ liệu giao dịch cơ bản mang các trường \texttt{rand} và ràng buộc giao thức truyền giữa \texttt{sequencer}, \texttt{driver}, \texttt{monitor} và \texttt{scoreboard}. \\ \hline
-\texttt{uvm\_sequence} & \texttt{uvm\_object} & Kịch bản sinh tác nhân kích thích, khởi tạo và ngẫu nhiên hóa chuỗi các \texttt{uvm\_sequence\_item} để thực thi trên một \texttt{uvm\_sequencer} đích. \\ \hline
+\texttt{uvm\_sequence} & \texttt{uvm\_object} & Kịch bản sinh \textit{stimulus}, khởi tạo và ngẫu nhiên hóa chuỗi các \texttt{uvm\_sequence\_item} để thực thi trên một \texttt{uvm\_sequencer} đích. \\ \hline
 \end{tabular}
 \end{table}
 
-\begin{lstlisting}[language=SystemVerilog, label={lst:uvm_skeleton_intro}, caption={Nạp thư viện UVM và phân biệt hàm tạo của \texttt{uvm\_sequence\_item} với \texttt{uvm\_component}.}]
+\begin{lstlisting}[language=SystemVerilog, label={lst:uvm_skeleton_intro}, caption={Nạp thư viện UVM và phân biệt constructor của \texttt{uvm\_sequence\_item} với \texttt{uvm\_component}.}]
 import uvm_pkg::*;                 // Import standard UVM base class library
 `include "uvm_macros.svh"          // Include UVM utility & reporting macros
 
@@ -216,7 +216,7 @@ endclass
 Toàn bộ dòng chảy điều phối của UVM được chia thành ba nhóm pha chính (Bảng~\ref{tab:uvm_phases_summary}):
 \begin{enumerate}
     \item \textbf{Build Phases (Nhóm pha xây dựng -- \texttt{function void}, không tiêu tốn thời gian mô phỏng)}: Diễn ra ngay tại thời điểm $t = 0$, bao gồm \texttt{build\_phase}, \texttt{connect\_phase}, \texttt{end\_of\_elaboration\_phase} và \texttt{start\_of\_simulation\_phase}. Do được khai báo là \texttt{function}, nhóm pha này tuyệt đối không được chứa các câu lệnh trễ thời gian (\texttt{\#delay}, \texttt{@event}, \texttt{wait}).
-    \item \textbf{Run Phases (Nhóm pha thực thi -- \texttt{task}, tiêu tốn thời gian mô phỏng)}: Là giai đoạn duy nhất cho phép tiến triển thời gian mô phỏng để tạo xung nhịp, cấp reset, bơm giao dịch vào \texttt{DUT} và thu thập đáp ứng. Bên cạnh pha tổng quát \texttt{run\_phase}, UVM cung cấp 12 pha con thời gian thực (\textbf{Run-Time phases}) từ \texttt{pre\_reset\_phase} đến \texttt{post\_shutdown\_phase} chạy tuần tự với nhau nhưng \textbf{song song} với \texttt{run\_phase}. Trong kiến trúc thực tế, chỉ nên chọn thống nhất một cơ chế điều phối (khuyến nghị dùng \texttt{run\_phase}) và đồng bộ thời điểm kết thúc qua bộ đếm \texttt{uvm\_objection} để tránh xung đột tiến trình giữa hai nhánh chạy song song.
+    \item \textbf{Run Phases (Nhóm pha thực thi -- \texttt{task}, tiêu tốn thời gian mô phỏng)}: Là giai đoạn duy nhất cho phép tiến triển thời gian mô phỏng để tạo \texttt{clock}, cấp \texttt{reset}, bơm giao dịch vào \texttt{DUT} và thu thập đáp ứng. Bên cạnh pha tổng quát \texttt{run\_phase}, UVM cung cấp 12 pha con thời gian thực (\textbf{Run-Time phases}) từ \texttt{pre\_reset\_phase} đến \texttt{post\_shutdown\_phase} chạy tuần tự với nhau nhưng \textbf{song song} với \texttt{run\_phase}. Trong kiến trúc thực tế, chỉ nên chọn thống nhất một cơ chế điều phối (khuyến nghị dùng \texttt{run\_phase}) và đồng bộ thời điểm kết thúc qua bộ đếm \texttt{uvm\_objection} để tránh xung đột tiến trình giữa hai nhánh chạy song song.
     \item \textbf{Clean-up Phases (Nhóm pha thu dọn và báo cáo -- \texttt{function void}, $t = T_{\text{end}}$)}: Sau khi mọi phản đối (\textit{objection}) trong \texttt{run\_phase} được hạ hết, UVM lần lượt gọi \texttt{extract\_phase}, \texttt{check\_phase}, \texttt{report\_phase} và \texttt{final\_phase} để kiểm tra tĩnh dữ liệu tồn đọng và xuất báo cáo tổng kết Pass/Fail.
 \end{enumerate}
 
@@ -318,11 +318,11 @@ Clean-up & \texttt{final\_phase} (\texttt{function}) & Top-Down & Xuất thông 
 Khi môi trường kiểm chứng gồm nhiều tầng lồng nhau (\texttt{uvm\_test} $\rightarrow$ \texttt{uvm\_env} $\rightarrow$ \texttt{uvm\_agent} $\rightarrow$ \texttt{driver}/\texttt{monitor}/\texttt{sequencer}), UVM áp dụng ba quy tắc duyệt cây phân cấp chặt chẽ:
 \begin{itemize}
     \item \textbf{Duyệt từ trên xuống (\textit{Top-Down} -- cho \texttt{build\_phase} và \texttt{final\_phase})}: Thành phần cha luôn thực thi \texttt{build\_phase} trước thành phần con. Điều này bắt buộc về mặt kiến trúc vì lớp cha (\texttt{test}) phải cấp phát bộ nhớ cho con trỏ lớp con (\texttt{env}) và đẩy cấu hình xuống \texttt{uvm\_config\_db} trước khi \texttt{env} có thể tồn tại để tự xây dựng các khối \texttt{agent} và \texttt{scoreboard} bên trong.
-    \item \textbf{Duyệt từ dưới lên (\textit{Bottom-Up} -- cho \texttt{connect\_phase} và các pha hàm còn lại)}: Các thành phần lá và khối con hoàn tất kết nối nội bộ trước khi khối bao ngoài thực hiện kết nối liên khối (ví dụ \texttt{agent} nối xong \texttt{driver} với \texttt{sequencer} rồi \texttt{env} mới nối cổng phân tích của \texttt{agent.monitor} sang \texttt{scoreboard}).
-    \item \textbf{Thực thi đồng thời (\textit{Parallel} -- cho \texttt{run\_phase})}: Bộ lập lịch UVM kích hoạt đồng loạt \texttt{run\_phase} của mọi thành phần trong các tiến trình song song độc lập (\texttt{fork...join}).
+    \item \textbf{Duyệt từ dưới lên (\textit{Bottom-Up} -- cho \texttt{connect\_phase} và các pha hàm còn lại)}: Các thành phần lá và khối con hoàn tất kết nối nội bộ trước khi khối bao ngoài thực hiện kết nối liên khối (ví dụ \texttt{agent} nối xong \texttt{driver} với \texttt{sequencer} rồi \texttt{env} mới nối \textit{analysis port} của \texttt{agent.monitor} sang \texttt{scoreboard}).
+    \item \textbf{Thực thi đồng thời (\textit{Parallel} -- cho \texttt{run\_phase})}: \textit{UVM phase scheduler} kích hoạt đồng loạt \texttt{run\_phase} của mọi thành phần trong các tiến trình song song độc lập (\texttt{fork...join}).
 \end{itemize}
 
-Listing~\ref{lst:uvm_phase_order_demo} minh họa nhật ký mô phỏng thực tế trên cây ba tầng \texttt{test} $\rightarrow$ \texttt{my\_env} $\rightarrow$ \texttt{my\_agt}: tại thời điểm \texttt{@ 0}, \texttt{build\_phase} đi từ \texttt{uvm\_test\_top} xuống \texttt{my\_agt}, trong khi \texttt{connect\_phase} đảo chiều đi ngược từ \texttt{my\_agt} lên lại \texttt{uvm\_test\_top}.
+Listing~\ref{lst:uvm_phase_order_demo} minh họa log mô phỏng thực tế trên cây ba tầng \texttt{test} $\rightarrow$ \texttt{my\_env} $\rightarrow$ \texttt{my\_agt}: tại thời điểm \texttt{@ 0}, \texttt{build\_phase} đi từ \texttt{uvm\_test\_top} xuống \texttt{my\_agt}, trong khi \texttt{connect\_phase} đảo chiều đi ngược từ \texttt{my\_agt} lên lại \texttt{uvm\_test\_top}.
 
 \begin{lstlisting}[language=SystemVerilog, label={lst:uvm_phase_order_demo}, caption={Đối chiếu thứ tự duyệt Top-Down của \texttt{build\_phase} và Bottom-Up của \texttt{connect\_phase}.}]
 class env extends uvm_env;
@@ -365,12 +365,12 @@ endclass
 
 Hình~\ref{fig:uvm_phase_step_by_step} tổng hợp quá trình hình thành từng bước của một môi trường kiểm chứng UVM tiêu chuẩn kể từ lúc trình mô phỏng nạp thiết kế cho đến khi hoàn tất pha kết nối:
 \begin{enumerate}
-    \item \textbf{Trước khi gọi \texttt{run\_test()}}: Khối tĩnh \texttt{module testbench} khởi tạo thực thể phần cứng \texttt{DUT} cùng giao diện vật lý \texttt{interface} và đăng ký con trỏ \texttt{virtual interface} vào cơ sở dữ liệu cấu hình.
-    \item \textbf{Gọi \texttt{run\_test()} trong khối \texttt{initial}}: Trình điều phối UVM khởi tạo đối tượng kiểm tra gốc mang tên định danh cố định \texttt{uvm\_test\_top} (thuộc lớp kế thừa từ \texttt{uvm\_test}) và bắt đầu chuỗi pha.
+    \item \textbf{Trước khi gọi \texttt{run\_test()}}: Khối tĩnh \texttt{module testbench} khởi tạo thực thể phần cứng \texttt{DUT} cùng \texttt{interface} vật lý và đăng ký con trỏ \texttt{virtual interface} vào \texttt{uvm\_config\_db}.
+    \item \textbf{Gọi \texttt{run\_test()} trong khối \texttt{initial}}: \texttt{uvm\_root} khởi tạo đối tượng kiểm tra gốc mang tên định danh cố định \texttt{uvm\_test\_top} (thuộc lớp kế thừa từ \texttt{uvm\_test}) và bắt đầu chuỗi pha.
     \item \textbf{\texttt{build\_phase} tại \texttt{uvm\_test} (\textit{Top-Down} bước 1)}: Khởi tạo đối tượng \texttt{uvm\_env} và chuyển giao cấu hình \texttt{VIR IF} xuống phạm vi của môi trường.
     \item \textbf{\texttt{build\_phase} tại \texttt{uvm\_env} (\textit{Top-Down} bước 2)}: Khởi tạo đồng thời \texttt{uvm\_scoreboard} và các khối giao thức \texttt{uvm\_agent}, tiếp tục chuyển tiếp \texttt{VIR IF} xuống từng \texttt{agent}.
     \item \textbf{\texttt{build\_phase} tại \texttt{uvm\_agent} (\textit{Top-Down} bước 3)}: Khởi tạo bộ ba \texttt{uvm\_sequencer}, \texttt{uvm\_driver} và \texttt{uvm\_monitor} (nếu ở chế độ \texttt{UVM\_ACTIVE}), đồng thời trao tay cầm \texttt{VIR IF} cho \texttt{driver} và \texttt{monitor}.
-    \item \textbf{\texttt{connect\_phase} từ \texttt{uvm\_agent} lên \texttt{uvm\_env} (\textit{Bottom-Up})}: Trước tiên, \texttt{uvm\_agent} kết nối kênh kéo giao dịch hai chiều giữa \texttt{sequencer} và \texttt{driver}; tiếp đó, \texttt{uvm\_env} kết nối cổng phân tích (\textit{analysis port}, ký hiệu hình thoi) từ \texttt{uvm\_monitor} lên cổng nhận (\textit{analysis imp}, ký hiệu hình tròn) của \texttt{uvm\_scoreboard}, hoàn tất toàn bộ cấu trúc testbench sẵn sàng bước vào \texttt{run\_phase}.
+    \item \textbf{\texttt{connect\_phase} từ \texttt{uvm\_agent} lên \texttt{uvm\_env} (\textit{Bottom-Up})}: Trước tiên, \texttt{uvm\_agent} kết nối kênh kéo giao dịch hai chiều giữa \texttt{sequencer} và \texttt{driver}; tiếp đó, \texttt{uvm\_env} kết nối \textit{analysis port} (ký hiệu hình thoi) từ \texttt{uvm\_monitor} lên cổng nhận (\textit{analysis imp}, ký hiệu hình tròn) của \texttt{uvm\_scoreboard}, hoàn tất toàn bộ cấu trúc testbench sẵn sàng bước vào \texttt{run\_phase}.
 \end{enumerate}
 
 \begin{figure}[H]
@@ -517,9 +517,9 @@ Hình~\ref{fig:uvm_phase_step_by_step} tổng hợp quá trình hình thành t�
 
 \subsection{Base Test Architecture, Objection Mechanism, and \texttt{run\_test()}}
 
-Lớp \texttt{uvm\_test} đóng vai trò nút gốc của toàn bộ cây kiến trúc động. Trong dự án thực tế, người dùng không viết rời rạc từng bài kiểm tra độc lập mà thiết kế một lớp kiểm tra nền (\textbf{Base Test}, ví dụ \texttt{apb\_base\_test extends uvm\_test}) thực hiện 5 bước chuẩn: (1) kế thừa từ \texttt{uvm\_test}; (2) đăng ký vào Factory bằng \texttt{`uvm\_component\_utils}; (3) khai báo con trỏ môi trường \texttt{uvm\_env}; (4) định nghĩa hàm tạo hai đối số \texttt{new(name, parent)}; và (5) khởi tạo \texttt{uvm\_env} qua Factory trong \texttt{build\_phase}. Các kịch bản kiểm tra cụ thể (\textit{derived tests}) chỉ cần kế thừa từ \texttt{base\_test} để tái sử dụng nguyên vẹn cấu hình môi trường và tập trung kích hoạt các \texttt{uvm\_sequence} khác nhau trong \texttt{run\_phase}.
+Lớp \texttt{uvm\_test} đóng vai trò nút gốc của toàn bộ cây kiến trúc động. Trong dự án thực tế, người dùng không viết rời rạc từng bài kiểm tra độc lập mà thiết kế một lớp kiểm tra nền (\textbf{Base Test}, ví dụ \texttt{apb\_base\_test extends uvm\_test}) thực hiện 5 bước chuẩn: (1) kế thừa từ \texttt{uvm\_test}; (2) đăng ký vào Factory bằng \texttt{`uvm\_component\_utils}; (3) khai báo con trỏ môi trường \texttt{uvm\_env}; (4) định nghĩa \textit{constructor} hai đối số \texttt{new(name, parent)}; và (5) khởi tạo \texttt{uvm\_env} qua Factory trong \texttt{build\_phase}. Các kịch bản kiểm tra cụ thể (\textit{derived tests}) chỉ cần kế thừa từ \texttt{base\_test} để tái sử dụng nguyên vẹn cấu hình môi trường và tập trung kích hoạt các \texttt{uvm\_sequence} khác nhau trong \texttt{run\_phase}.
 
-\textbf{Cơ chế đồng bộ dừng mô phỏng \texttt{uvm\_objection}}: Mặc định, bộ lập lịch UVM kết thúc ngay lập tức \texttt{run\_phase} tại thời điểm $t = 0$ nếu không có thành phần nào thông báo đang bận xử lý giao dịch. Để giữ cho \texttt{run\_phase} tiếp tục chạy trong suốt thời gian bơm kích thích, UVM trang bị bộ đếm phản đối phân tán thông qua hai phương thức của đối tượng \texttt{uvm\_phase}:
+\textbf{Cơ chế đồng bộ dừng mô phỏng \texttt{uvm\_objection}}: Mặc định, \textit{UVM phase scheduler} kết thúc ngay lập tức \texttt{run\_phase} tại thời điểm $t = 0$ nếu không có thành phần nào thông báo đang bận xử lý giao dịch. Để giữ cho \texttt{run\_phase} tiếp tục chạy trong suốt thời gian bơm kích thích, UVM trang bị bộ đếm phản đối phân tán thông qua hai phương thức của đối tượng \texttt{uvm\_phase}:
 \begin{itemize}
     \item \texttt{phase.raise\_objection(uvm\_object obj, string description = "", int count = 1)}: Tăng giá trị bộ đếm nội bộ thêm \texttt{count} (mặc định là $1$), báo hiệu kịch bản đang hoạt động.
     \item \texttt{phase.drop\_objection(uvm\_object obj, string description = "", int count = 1)}: Giảm bộ đếm đi \texttt{count} ngay khi kịch bản hoàn tất. Khoảnh khắc bộ đếm giảm từ giá trị dương về lại $0$ (trạng thái \textit{all dropped}), UVM tự động chấm dứt \texttt{run\_phase} trên mọi thành phần và chuyển sang \texttt{extract\_phase}.
@@ -527,7 +527,7 @@ Lớp \texttt{uvm\_test} đóng vai trò nút gốc của toàn bộ cây kiến
 
 \textbf{Lưu ý thiết kế quan trọng}: Cặp lệnh \texttt{raise\_objection}/\texttt{drop\_objection} thường chỉ đặt bao quanh luồng thực thi chính trong \texttt{run\_phase} của lớp \texttt{uvm\_test} (hoặc chuỗi điều phối đỉnh). Tuyệt đối không đặt \texttt{raise\_objection} bên ngoài vòng lặp vô tận \texttt{forever} của \texttt{uvm\_driver} hay \texttt{uvm\_monitor}, vì bộ đếm sẽ không bao giờ giảm về $0$ khiến mô phỏng bị treo vĩnh viễn.
 
-\textbf{Khởi chạy với \texttt{run\_test()} và \texttt{+UVM\_TESTNAME}}: Trong khối \texttt{initial} của mô-đun tĩnh \texttt{testbench}, lời gọi tác vụ toàn cục \texttt{run\_test()} tự động tạo đối tượng kiểm tra đỉnh với tên phân cấp cố định là \textbf{\texttt{uvm\_test\_top}} và kích hoạt tuần tự tất cả các pha. Thay vì truyền cứng tên lớp kiểu \texttt{run\_test("apb\_base\_test")}, việc để trống đối số \texttt{run\_test()} kết hợp cờ dòng lệnh trình mô phỏng \texttt{+UVM\_TESTNAME=<testname>} cho phép biên dịch môi trường duy nhất một lần và chạy hàng trăm kịch bản kèm hạt giống ngẫu nhiên (\textit{seed}) khác nhau (Listing~\ref{lst:uvm_test_and_tb}).
+\textbf{Khởi chạy với \texttt{run\_test()} và \texttt{+UVM\_TESTNAME}}: Trong khối \texttt{initial} của \texttt{module} tĩnh \texttt{testbench}, lời gọi tác vụ toàn cục \texttt{run\_test()} tự động tạo đối tượng kiểm tra đỉnh với tên phân cấp cố định là \textbf{\texttt{uvm\_test\_top}} và kích hoạt tuần tự tất cả các pha. Thay vì truyền cứng tên lớp kiểu \texttt{run\_test("apb\_base\_test")}, việc để trống đối số \texttt{run\_test()} kết hợp cờ dòng lệnh trình mô phỏng \texttt{+UVM\_TESTNAME=<testname>} cho phép biên dịch môi trường duy nhất một lần và chạy hàng trăm kịch bản kèm \textit{seed} ngẫu nhiên khác nhau (Listing~\ref{lst:uvm_test_and_tb}).
 
 \begin{lstlisting}[language=SystemVerilog, label={lst:uvm_test_and_tb}, caption={Thiết kế lớp \texttt{apb\_base\_test}, kịch bản kế thừa dùng \texttt{objection} và khởi chạy \texttt{run\_test()}.}]
 // 1. Base test: builds shared environment & prints topology
@@ -578,7 +578,7 @@ endmodule
 
 \subsection{UVM Environment Encapsulation and Topology Inspection}
 
-Lớp \texttt{uvm\_env} là khối bao đóng cấu trúc trung tâm chứa các \texttt{uvm\_agent}, \texttt{uvm\_scoreboard} cùng các bộ thu thập độ phủ. Hai pha trọng tâm luôn được định nghĩa trong \texttt{uvm\_env} là \texttt{build\_phase} (khởi tạo các thành phần con qua Factory) và \texttt{connect\_phase} (nối cổng phân tích từ \texttt{monitor} của các \texttt{agent} vào \texttt{scoreboard}). Khi gọi hàm tích hợp sẵn \texttt{uvm\_top.print\_topology()} tại \texttt{end\_of\_elaboration\_phase}, trình mô phỏng xuất bảng cây phân cấp chi tiết từ gốc \texttt{uvm\_test\_top}, giúp kỹ sư kiểm tra nhanh tên thực thể, kiểu lớp thực tế sau ghi đè Factory và các cổng TLM trước khi tiêu tốn thời gian chạy \texttt{run\_phase} (Listing~\ref{lst:uvm_env_and_topology}).
+Lớp \texttt{uvm\_env} là khối bao đóng cấu trúc trung tâm chứa các \texttt{uvm\_agent}, \texttt{uvm\_scoreboard} cùng các bộ thu thập độ phủ. Hai pha trọng tâm luôn được định nghĩa trong \texttt{uvm\_env} là \texttt{build\_phase} (khởi tạo các thành phần con qua Factory) và \texttt{connect\_phase} (nối \textit{analysis port} từ \texttt{monitor} của các \texttt{agent} vào \texttt{scoreboard}). Khi gọi hàm tích hợp sẵn \texttt{uvm\_top.print\_topology()} tại \texttt{end\_of\_elaboration\_phase}, trình mô phỏng xuất bảng cây phân cấp chi tiết từ gốc \texttt{uvm\_test\_top}, giúp kỹ sư kiểm tra nhanh tên thực thể, kiểu lớp thực tế sau ghi đè Factory và các cổng TLM trước khi tiêu tốn thời gian chạy \texttt{run\_phase} (Listing~\ref{lst:uvm_env_and_topology}).
 
 \begin{lstlisting}[language=SystemVerilog, label={lst:uvm_env_and_topology}, caption={Cài đặt lớp \texttt{apb\_environment} và bảng cây phân cấp xuất bởi \texttt{uvm\_top.print\_topology()}.}]
 class apb_environment extends uvm_env;
@@ -722,7 +722,7 @@ Nhờ kiến trúc phân tách rõ ràng giữa \texttt{uvm\_env} và \texttt{uv
         \node[font=\sffamily\footnotesize\bfseries, text=bkblue] at (0, -2.62) {(b) Communication IP UVM Testbench};
     \end{scope}
 \end{tikzpicture}
-\caption{Kiến trúc môi trường UVM cấp khối (\textit{Block-level}): (a) IP nội bộ đơn giao diện và (b) IP giao tiếp đa giao thức kết hợp nhiều \texttt{uvm\_agent}.}
+\caption{Kiến trúc môi trường UVM cấp khối (\textit{Block-level}): (a) IP nội bộ đơn \texttt{interface} và (b) IP giao tiếp đa giao thức kết hợp nhiều \texttt{uvm\_agent}.}
 \label{fig:uvm_block_topologies}
 \end{figure}
 
@@ -876,7 +876,7 @@ Trong lập trình hướng đối tượng thuần SystemVerilog, việc cấp 
 
 \textbf{UVM Factory} áp dụng mẫu thiết kế \textit{Factory Pattern} nhằm tách rời lời gọi yêu cầu khởi tạo đối tượng khỏi kiểu lớp thực tế được cấp phát. Nhờ đó, kịch bản ở tầng đỉnh (\texttt{uvm\_test}) có thể thay thế động bất kỳ đối tượng hay thành phần nào bằng một lớp dẫn xuất tương thích mà \textbf{không cần chỉnh sửa một dòng mã nào} bên trong \texttt{uvm\_env} hay \texttt{uvm\_agent}. Để cơ chế này vận hành, mọi lớp người dùng phải thực hiện quy trình đăng ký (\textit{Registration}) thông qua bộ \textbf{UVM Utility Macros} đặt ngay đầu thân lớp (Bảng~\ref{tab:uvm_factory_macros}):
 \begin{itemize}
-    \item Macro tự động sinh kiểu đại diện tĩnh \texttt{type\_id} (thuộc lớp vỏ \texttt{uvm\_object\_registry} hoặc \texttt{uvm\_component\_registry}) và ghi danh tên lớp vào bảng tra cứu trung tâm của \texttt{uvm\_factory}.
+    \item Macro tự động sinh kiểu đại diện tĩnh \texttt{type\_id} (thuộc lớp vỏ \texttt{uvm\_object\_registry} hoặc \texttt{uvm\_component\_registry}) và ghi danh tên lớp vào \textit{lookup table} trung tâm của \texttt{uvm\_factory}.
     \item \textbf{Điều kiện bắt buộc cho \texttt{+UVM\_TESTNAME}}: Một lớp kịch bản kế thừa từ \texttt{uvm\_test} \textbf{không thể} khởi chạy từ dòng lệnh qua \texttt{run\_test()} nếu thiếu macro \texttt{`uvm\_component\_utils}, do UVM cần tra cứu chuỗi tên lớp trong Factory để cấp phát \texttt{uvm\_test\_top}.
     \item Bên cạnh đăng ký Factory, nhóm macro tiện ích còn mở rộng sẵn khung phương thức thao tác trường dữ liệu chuẩn (\texttt{create}, \texttt{print}, \texttt{copy}, \texttt{compare}), sẽ được phân tích chi tiết ở phần \texttt{uvm\_sequence\_item}.
 \end{itemize}
@@ -1016,20 +1016,20 @@ endclass
 
 \subsection{Role of UVM Agent as a Protocol-Specific Container}
 
-Trong kiến trúc UVM, \texttt{uvm\_agent} là khối đóng gói hướng giao thức (\textit{Protocol-Specific Container}) gom nhóm toàn bộ các thành phần thao tác trực tiếp trên cùng một giao diện vật lý của DUT vào một đơn vị Verification IP (VIP) độc lập và có tính tái sử dụng cao. Một lớp agent người dùng (như \texttt{apb\_agent extends uvm\_agent}) quản lý tối đa ba thành phần con chuẩn:
+Trong kiến trúc UVM, \texttt{uvm\_agent} là khối đóng gói hướng giao thức (\textit{Protocol-Specific Container}) gom nhóm toàn bộ các thành phần thao tác trực tiếp trên cùng một \texttt{interface} vật lý của DUT vào một đơn vị Verification IP (VIP) độc lập và có tính tái sử dụng cao. Một lớp agent người dùng (như \texttt{apb\_agent extends uvm\_agent}) quản lý tối đa ba thành phần con chuẩn:
 \begin{itemize}
     \item \textbf{\texttt{uvm\_sequencer}}: Điều phối và phân xử luồng gói tin giao dịch từ các kịch bản kiểm tra.
     \item \textbf{\texttt{uvm\_driver}}: Chuyển đổi giao dịch mức trừu tượng cao thành tín hiệu điện mức chân lái vào DUT.
-    \item \textbf{\texttt{uvm\_monitor}}: Quan sát thụ động giao diện vật lý, khôi phục gói tin giao dịch và phát quảng bá ra ngoài qua cổng phân tích (\texttt{analysis\_port}).
+    \item \textbf{\texttt{uvm\_monitor}}: Quan sát thụ động \texttt{interface} vật lý, khôi phục gói tin giao dịch và phát quảng bá ra ngoài qua \texttt{analysis\_port}.
 \end{itemize}
 
-Hai pha được triển khai chủ đạo bên trong một \texttt{uvm\_agent} là \texttt{build\_phase} (khởi tạo có điều kiện các thành phần con bằng Factory) và \texttt{connect\_phase} (đấu nối cổng TLM nội bộ giữa \texttt{driver} với \texttt{sequencer}, đồng thời nối chuyển tiếp cổng phân tích của \texttt{monitor} ra cổng ngoài của agent nếu cần che giấu cấu trúc nội bộ).
+Hai pha được triển khai chủ đạo bên trong một \texttt{uvm\_agent} là \texttt{build\_phase} (khởi tạo có điều kiện các thành phần con bằng Factory) và \texttt{connect\_phase} (đấu nối cổng TLM nội bộ giữa \texttt{driver} với \texttt{sequencer}, đồng thời nối chuyển tiếp \textit{analysis port} của \texttt{monitor} ra cổng ngoài của agent nếu cần che giấu cấu trúc nội bộ).
 
 \subsection{Active vs.\ Passive Modes (\texttt{is\_active}) from IP-Level to SoC-Level}
 
 Để một VIP duy nhất có thể tái sử dụng xuyên suốt từ cấp khối (\textit{IP-level}) lên cấp hệ thống (\textit{SoC-level}) mà không cần viết lại mã nguồn, lớp cơ sở \texttt{uvm\_agent} định nghĩa sẵn thuộc tính cấu hình \texttt{is\_active} thuộc kiểu liệt kê \texttt{uvm\_active\_\allowbreak passive\_enum} với giá trị mặc định là \texttt{UVM\_ACTIVE} (Hình~\ref{fig:uvm_agent_active_passive}):
 \begin{itemize}
-    \item \textbf{Chế độ chủ động (\texttt{UVM\_ACTIVE})}: Agent cấp phát đầy đủ cả ba thành phần \texttt{sequencer}, \texttt{driver} và \texttt{monitor}. Chế độ này được sử dụng mặc định ở cấp độ kiểm chứng khối đơn lẻ (\textit{IP-level}), khi chưa có khối chủ phần cứng thực tế nên VIP phải vừa chủ động sinh tác nhân kích thích lái vào giao diện DUT vừa thu thập giao dịch phản hồi (Hình~\ref{fig:uvm_agent_active_passive}a).
+    \item \textbf{Chế độ chủ động (\texttt{UVM\_ACTIVE})}: Agent cấp phát đầy đủ cả ba thành phần \texttt{sequencer}, \texttt{driver} và \texttt{monitor}. Chế độ này được sử dụng mặc định ở cấp độ kiểm chứng khối đơn lẻ (\textit{IP-level}), khi chưa có khối chủ phần cứng thực tế nên VIP phải vừa chủ động sinh \textit{stimulus} lái vào \texttt{interface} của DUT vừa thu thập giao dịch phản hồi (Hình~\ref{fig:uvm_agent_active_passive}a).
     \item \textbf{Chế độ thụ động (\texttt{UVM\_PASSIVE})}: Agent \textbf{chỉ khởi tạo \texttt{monitor}}, bỏ qua hoàn toàn việc cấp phát \texttt{sequencer} và \texttt{driver} (hai con trỏ này giữ giá trị \texttt{null}). Khi tích hợp khối IP vào hệ thống \textit{SoC-level}, nhánh bus nội bộ đã được điều khiển trực tiếp bởi vi xử lý phần cứng (như \textbf{CPU} hoặc bộ điều khiển DMA); việc chuyển agent sang \texttt{UVM\_PASSIVE} giúp loại bỏ xung đột nhiều nguồn lái (\textit{Multi-driver Contention}) trên đường tín hiệu vật lý nhưng vẫn bảo toàn nguyên vẹn luồng giám sát giao thức gửi về \texttt{scoreboard} (Hình~\ref{fig:uvm_agent_active_passive}b).
 \end{itemize}
 
@@ -1197,20 +1197,20 @@ Trong nhánh tạo kích thích chủ động (\texttt{UVM\_ACTIVE}), các kịc
 \begin{enumerate}
     \item \textbf{Tham số hóa kiểu gói tin (\textit{Type Parameterization})}: Lớp gốc được khai báo dưới dạng \texttt{uvm\_sequencer \#(type REQ = uvm\_sequence\_item, type RSP = REQ)}, chỉ định tường minh kiểu giao dịch truyền tới driver ngay lúc biên dịch.
     \item \textbf{Phân xử và định tuyến giao dịch (\textit{Arbitration \& Forwarding})}: Khi nhiều \texttt{sequence} chạy song song cùng yêu cầu quyền truy cập bus, sequencer xếp hàng yêu cầu vào \texttt{arbitration\_queue}, cấp quyền theo thuật toán ưu tiên và chuyển tiếp từng gói tin \texttt{REQ} sang driver, đồng thời định tuyến gói phản hồi \texttt{RSP} ngược về đúng \texttt{sequence} khởi phát dựa trên mã định danh (\texttt{sequence\_id}).
-    \item \textbf{Cổng xuất TLM tích hợp sẵn (\texttt{seq\_item\_export})}: Lớp gốc \texttt{uvm\_sequencer} đã cài đặt sẵn cổng \texttt{seq\_item\_export} (thuộc kiểu \texttt{uvm\_seq\_item\_pull\_imp}) cùng toàn bộ hàng đợi điều khiển. Do đó, lớp sequencer của người dùng chỉ đóng vai trò nguyên mẫu (\textit{Prototype}) chuyển tiếp dữ liệu, chỉ cần đăng ký Factory và khai báo hàm tạo \texttt{new(name, parent)} mà hầu như không phải viết thêm bất kỳ dòng mã xử lý nào.
+    \item \textbf{Cổng xuất TLM tích hợp sẵn (\texttt{seq\_item\_export})}: Lớp gốc \texttt{uvm\_sequencer} đã cài đặt sẵn cổng \texttt{seq\_item\_export} (thuộc kiểu \texttt{uvm\_seq\_item\_pull\_imp}) cùng toàn bộ hàng đợi điều khiển. Do đó, lớp sequencer của người dùng chỉ đóng vai trò nguyên mẫu (\textit{Prototype}) chuyển tiếp dữ liệu, chỉ cần đăng ký Factory và khai báo \textit{constructor} \texttt{new(name, parent)} mà hầu như không phải viết thêm bất kỳ dòng mã xử lý nào.
 \end{enumerate}
 
 \subsection{UVM Driver Architecture, Pin-Level Conversion, and Reset Handling}
 
-Lớp cơ sở \textbf{\texttt{uvm\_driver \#(type REQ = uvm\_sequence\_item, type RSP = REQ)}} là thành phần thực thi biến đổi dữ liệu từ mức giao dịch (\textit{Transaction-Level}) sang mức tín hiệu vật lý (\textit{Pin-Level}) trên giao diện DUT (Hình~\ref{fig:uvm_agent_internal_tlm}):
+Lớp cơ sở \textbf{\texttt{uvm\_driver \#(type REQ = uvm\_sequence\_item, type RSP = REQ)}} là thành phần thực thi biến đổi dữ liệu từ mức giao dịch (\textit{Transaction-Level}) sang mức tín hiệu vật lý (\textit{Pin-Level}) trên \texttt{interface} của DUT (Hình~\ref{fig:uvm_agent_internal_tlm}):
 \begin{itemize}
     \item \textbf{Thuộc tính và cổng dựng sẵn}: Kế thừa từ \texttt{uvm\_driver \#(apb\_transaction)} cung cấp sẵn cổng kéo giao dịch \textbf{\texttt{seq\_item\_port}} (\texttt{uvm\_seq\_item\_pull\_port}), cổng phản hồi phụ \texttt{rsp\_port}, cùng hai biến tham chiếu đối tượng \textbf{\texttt{req}} và \textbf{\texttt{rsp}} đã định kiểu \texttt{apb\_transaction}.
-    \item \textbf{Đấu nối Sequencer -- Driver tại \texttt{connect\_phase}}: Sau khi hoàn tất \texttt{build\_phase}, \texttt{uvm\_agent} thiết lập đường truyền bắt tay bằng lệnh \texttt{driver.seq\_item\_port.\allowbreak connect(\allowbreak sequencer.seq\_item\_export)} bên trong khối bảo vệ \texttt{if (is\_active == UVM\_ACTIVE)}. Nếu bỏ quên điều kiện kiểm tra này, việc truy cập \texttt{driver.seq\_item\_port} khi agent ở chế độ \texttt{UVM\_PASSIVE} (\texttt{driver == null}) sẽ gây lỗi nghiêm trọng \textit{Null object access}.
+    \item \textbf{Đấu nối Sequencer -- Driver tại \texttt{connect\_phase}}: Sau khi hoàn tất \texttt{build\_phase}, \texttt{uvm\_agent} thiết lập đường truyền \textit{handshake} bằng lệnh \texttt{driver.seq\_item\_port.\allowbreak connect(\allowbreak sequencer.seq\_item\_export)} bên trong khối bảo vệ \texttt{if (is\_active == UVM\_ACTIVE)}. Nếu bỏ quên điều kiện kiểm tra này, việc truy cập \texttt{driver.seq\_item\_port} khi agent ở chế độ \texttt{UVM\_PASSIVE} (\texttt{driver == null}) sẽ gây lỗi nghiêm trọng \textit{Null object access}.
     \item \textbf{Quy trình thực thi chuẩn trong \texttt{build\_phase} và \texttt{run\_phase}}:
     \begin{enumerate}
         \item Tại \texttt{build\_phase}: Driver truy xuất con trỏ \texttt{virtual interface} (\texttt{virtual apb\_if vif}) từ \texttt{uvm\_config\_\allowbreak db}; nếu thất bại phải dừng ngay mô phỏng bằng \texttt{`uvm\_fatal} để tránh lỗi con trỏ rỗng ở pha chạy.
         \item Khởi tạo trạng thái nghỉ (\textit{Reset \& Idle Initialization}): Đầu \texttt{run\_phase}, driver phải đưa toàn bộ các chân điều khiển đầu ra về mức không tích cực (như \texttt{PSEL <= 0}, \texttt{PENABLE <= 0}) và chờ tín hiệu reset giải phóng (\texttt{wait(vif.PRESETn === 1'b1)}) trước khi bắt đầu kéo giao dịch.
-        \item Vòng lặp \texttt{forever} đồng bộ xung nhịp: Lần lượt gọi \texttt{seq\_item\_port.get\_next\_item(req)} để nhận gói tin từ sequencer, thực thi tác vụ lái chân theo đúng biểu đồ thời gian giao thức trên các sườn xung nhịp \texttt{@(posedge vif.PCLK)} (bao gồm xử lý chu kỳ chờ \textit{Wait State} qua tín hiệu \texttt{PREADY}), rồi gọi \texttt{seq\_item\_port.item\_done()} để giải phóng bắt tay.
+        \item Vòng lặp \texttt{forever} đồng bộ \texttt{clock}: Lần lượt gọi \texttt{seq\_item\_port.get\_next\_item(req)} để nhận gói tin từ sequencer, thực thi tác vụ lái chân theo đúng biểu đồ thời gian giao thức trên các sườn \texttt{clock} \texttt{@(posedge vif.PCLK)} (bao gồm xử lý chu kỳ chờ \textit{Wait State} qua tín hiệu \texttt{PREADY}), rồi gọi \texttt{seq\_item\_port.item\_done()} để giải phóng \textit{handshake}.
     \end{enumerate}
 \end{itemize}
 
@@ -1288,7 +1288,7 @@ Tùy thuộc vào vai trò giao thức của chân giao tiếp trên DUT, một 
 \begin{tabular}{|>{\raggedright\arraybackslash}p{3.45cm}|p{5.85cm}|p{5.85cm}|}
 \hline
 \textbf{Tiêu chí đối chiếu} & \textbf{Master Driver (Initiator)} & \textbf{Responder / Slave Driver} \\ \hline
-\textbf{Nguồn khởi phát} & Chủ động kéo gói tin \texttt{req} từ \texttt{sequencer} rồi tự phát xung khởi tạo giao dịch lên bus. & Lắng nghe trên \texttt{vif} chờ DUT phát yêu cầu trước, sau đó mới phản hồi dữ liệu/bắt tay. \\ \hline
+\textbf{Nguồn khởi phát} & Chủ động kéo gói tin \texttt{req} từ \texttt{sequencer} rồi tự phát xung khởi tạo giao dịch lên bus. & Lắng nghe trên \texttt{vif} chờ DUT phát yêu cầu trước, sau đó mới phản hồi dữ liệu/\textit{handshake}. \\ \hline
 \textbf{Các tín hiệu điều khiển điển hình} & Lái nhóm chân điều khiển \& dữ liệu ghi (\texttt{PSEL}, \texttt{PENABLE}, \texttt{PADDR}, \texttt{PWRITE}, \texttt{PWDATA}). & Lái nhóm chân sẵn sàng, báo lỗi \& dữ liệu đọc (\texttt{PREADY}, \texttt{PSLVERR}, \texttt{PRDATA}, \texttt{ACK}). \\ \hline
 \textbf{Vai trò của \texttt{uvm\_sequence}} & Quyết định địa chỉ, dữ liệu, hướng đọc/ghi và khoảng trễ giữa các giao dịch liên tiếp. & Quyết định độ trễ chu kỳ chờ (\textit{Wait states}), dữ liệu trả về hoặc xác suất chèn lỗi phản hồi. \\ \hline
 \textbf{Ứng dụng thực tế} & Kiểm chứng các IP ngoại vi đóng vai trò Slave (Timer, UART, I2C Slave, SRAM). & Kiểm chứng các IP đóng vai trò Master (CPU, DMA, Bridge Master, I2C/SPI Master). \\ \hline
@@ -1372,7 +1372,7 @@ endtask
 Trong môi trường UVM, mọi gói tin dữ liệu trao đổi giữa các thành phần đều được mô hình hóa thành các lớp giao dịch kế thừa từ \textbf{\texttt{uvm\_sequence\_item}} (lớp dẫn xuất trực tiếp của \texttt{uvm\_transaction} và \texttt{uvm\_object}). So với một đối tượng dữ liệu thuần túy, \texttt{uvm\_sequence\_item} bổ sung hệ thống trường quản lý ngữ cảnh định tuyến (\texttt{m\_sequence\_id}, \texttt{m\_transaction\_id}, con trỏ trỏ về \texttt{uvm\_sequence} cha và phương thức sao chép định danh \texttt{set\_id\_info()}), đóng vai trò đơn vị thông tin chuẩn trên cả hai nhánh của testbench (Hình~\ref{fig:uvm_seq_item_lifecycle}):
 \begin{itemize}
     \item \textbf{Nhánh tạo kích thích (\textit{Stimulus Generation Path})}: Kịch bản \texttt{uvm\_sequence} khởi tạo đối tượng \texttt{apb\_transaction}, ngẫu nhiên hóa (\texttt{randomize()}) các trường đầu vào theo ràng buộc giao thức và chuyển qua \texttt{uvm\_sequencer} tới \texttt{uvm\_driver} để dịch thành xung tín hiệu vật lý.
-    \item \textbf{Nhánh quan sát và đối chiếu (\textit{Observation \& Checking Path})}: Cùng lúc đó, \texttt{uvm\_monitor} lấy mẫu giao diện vật lý, đóng gói dữ liệu thu được vào một đối tượng \texttt{apb\_transaction} mới và phát quảng bá tới \texttt{uvm\_scoreboard} để so sánh tự động với gói tin kỳ vọng.
+    \item \textbf{Nhánh quan sát và đối chiếu (\textit{Observation \& Checking Path})}: Cùng lúc đó, \texttt{uvm\_monitor} lấy mẫu \texttt{interface} vật lý, đóng gói dữ liệu thu được vào một đối tượng \texttt{apb\_transaction} mới và phát quảng bá tới \texttt{uvm\_scoreboard} để so sánh tự động với gói tin kỳ vọng.
 \end{itemize}
 
 Một lớp \texttt{uvm\_sequence\_item} hoàn chỉnh thường gom nhóm ba thành phần: (1) các thuộc tính kích thích đầu vào khai báo từ khóa \texttt{rand} (địa chỉ, dữ liệu ghi, loại truy cập, số chu kỳ trễ), (2) các thuộc tính phản hồi/trạng thái không khai báo \texttt{rand} do phần cứng trả về (dữ liệu đọc, cờ báo lỗi bus), và (3) các khối ràng buộc \texttt{constraint} đảm bảo tính hợp lệ của gói tin.
@@ -1447,7 +1447,7 @@ Một lớp \texttt{uvm\_sequence\_item} hoàn chỉnh thường gom nhóm ba th
 
 \subsection{Field Automation Macros (\texttt{`uvm\_object\_utils\_begin} and \texttt{`uvm\_field\_*})}
 
-Trong quá trình kiểm chứng, kỹ sư liên tục phải in nội dung gói tin ra màn hình (\texttt{print}), tạo bản sao độc lập trước khi gửi qua cổng phân tích (\texttt{clone}/\texttt{copy}), hoặc so sánh hai gói tin tại bảng điểm (\texttt{compare}). Thay vì phải nạp chồng thủ công các phương thức ảo \texttt{do\_print()}, \texttt{do\_copy()} và \texttt{do\_compare()} cho từng biến thành viên, UVM cung cấp bộ \textbf{Field Automation Macros} vừa đăng ký lớp vào Factory vừa tự động sinh mã thao tác cho toàn bộ các trường dữ liệu:
+Trong quá trình kiểm chứng, kỹ sư liên tục phải in nội dung gói tin ra màn hình (\texttt{print}), tạo bản sao độc lập trước khi gửi qua \textit{analysis port} (\texttt{clone}/\texttt{copy}), hoặc so sánh hai gói tin tại khối \texttt{scoreboard} (\texttt{compare}). Thay vì phải nạp chồng thủ công các phương thức ảo \texttt{do\_print()}, \texttt{do\_copy()} và \texttt{do\_compare()} cho từng biến thành viên, UVM cung cấp bộ \textbf{Field Automation Macros} vừa đăng ký lớp vào Factory vừa tự động sinh mã thao tác cho toàn bộ các trường dữ liệu:
 \begin{itemize}
     \item \textbf{Cú pháp khối đăng ký trường}: Mở đầu bằng \texttt{`uvm\_object\_utils\_begin(<CLASS\_NAME>)}, liệt kê tuần tự các macro \texttt{`uvm\_field\_*(FIELD, FLAG)} cho từng thuộc tính của lớp, và kết thúc bằng \texttt{`uvm\_object\_utils\_end}.
     \item \textbf{Nhóm 5 họ macro \texttt{`uvm\_field\_*} thông dụng nhất}:
@@ -1487,7 +1487,7 @@ Trong quá trình kiểm chứng, kỹ sư liên tục phải in nội dung gói
  & \texttt{UVM\_NODEFPRINT} & Không in trường này nếu giá trị hiện tại trùng với giá trị mặc định ban đầu. \\ \cline{2-3}
  & \texttt{UVM\_NOPACK} & Không đưa trường này vào luồng bit khi gọi \texttt{pack()} hoặc \texttt{unpack()}. \\ \cline{2-3}
  & \texttt{UVM\_PHYSICAL} & Đánh dấu là trường dữ liệu vật lý theo lớp chính sách (\textit{Policy class}). \\ \cline{2-3}
- & \texttt{UVM\_ABSTRACT} & Đánh dấu là trường siêu dữ liệu trừu tượng theo lớp chính sách. \\ \cline{2-3}
+ & \texttt{UVM\_ABSTRACT} & Đánh dấu là trường \textit{metadata} trừu tượng theo lớp chính sách. \\ \cline{2-3}
  & \texttt{UVM\_READONLY} & Chặn việc ghi đè trường thông qua các phương thức cấu hình \texttt{set\_*\_local}. \\ \hline
 \textbf{Radix Flags} & \texttt{UVM\_BIN} / \texttt{UVM\_OCT} & Định dạng in và ghi nhận trường theo hệ nhị phân (cơ số 2) hoặc bát phân (cơ số 8). \\ \cline{2-3}
 (kết hợp qua toán tử \texttt{|}) & \texttt{UVM\_DEC} / \texttt{UVM\_UNSIGNED} & Định dạng in trường theo hệ thập phân có dấu hoặc không dấu (cơ số 10). \\ \cline{2-3}
@@ -1645,7 +1645,7 @@ Khi phương thức \texttt{start()} được gọi, UVM tự động thực thi
 
 \subsection{Handshake Mode 1: \texttt{get\_next\_item()} Followed by \texttt{item\_done()}}
 
-Cơ chế bắt tay tiêu chuẩn đầu tiên vận hành theo mô hình đồng bộ khóa chặt (\textit{Lockstep Handshake}) giữa bốn phương thức dựng sẵn: cặp \texttt{start\_item(req)} / \texttt{finish\_item(req)} phía \texttt{uvm\_sequence} và cặp \texttt{get\_next\_item(req)} / \texttt{item\_done()} phía \texttt{uvm\_driver} (Hình~\ref{fig:uvm_handshake_comparison}a):
+Cơ chế \textit{handshake} tiêu chuẩn đầu tiên vận hành theo mô hình \textit{Lockstep Handshake} giữa bốn phương thức dựng sẵn: cặp \texttt{start\_item(req)} / \texttt{finish\_item(req)} phía \texttt{uvm\_sequence} và cặp \texttt{get\_next\_item(req)} / \texttt{item\_done()} phía \texttt{uvm\_driver} (Hình~\ref{fig:uvm_handshake_comparison}a):
 \begin{enumerate}
     \item \textbf{Xin quyền và ngẫu nhiên hóa muộn (\texttt{start\_item})}: Sequence gọi \texttt{start\_item(req)} để đăng ký vào hàng đợi phân xử của sequencer. Ngay khi được cấp quyền, sequence thực hiện \texttt{req.randomize()} (\textit{Late Randomization} -- giúp dữ liệu gói tin phản ánh trạng thái mới nhất của hệ thống ngay tại thời điểm chuẩn bị lái lên bus).
     \item \textbf{Đẩy yêu cầu và chờ hoàn tất (\texttt{finish\_item} $\leftrightarrow$ \texttt{get\_next\_item})}: Sequence gọi \texttt{finish\_item(req)} để đưa gói tin vào \texttt{REQ FIFO} của sequencer rồi \textbf{tạm dừng chờ (blocking)}. Phía bên kia, driver đang chờ tại lệnh \texttt{seq\_item\_port.get\_next\_item(req)} sẽ nhận được con trỏ \texttt{req} và tiến hành lái chuỗi tín hiệu mức chân vào DUT.
@@ -1656,12 +1656,12 @@ Cơ chế bắt tay tiêu chuẩn đầu tiên vận hành theo mô hình đồn
 
 \subsection{Handshake Mode 2: \texttt{get(req)} Followed by \texttt{put(rsp)} and \texttt{get\_response(rsp)}}
 
-Đối với các giao thức bus cần đọc dữ liệu phản hồi về sequence để kiểm tra (như APB, AHB) hoặc các giao thức hỗ trợ truyền ống dẫn chồng lấn (\textit{Pipelined / Out-of-order Transactions} như AXI), UVM cung cấp cơ chế bắt tay tách rời yêu cầu và phản hồi thông qua bộ ba \texttt{start\_item(req)} -- \texttt{finish\_item(req)} -- \texttt{get\_response(rsp)} phối hợp cùng cặp lệnh \texttt{get(req)} -- \texttt{put(rsp)} tại driver (Hình~\ref{fig:uvm_handshake_comparison}b và Listing~\ref{lst:uvm_sequence_handshake_demo}):
+Đối với các giao thức bus cần đọc dữ liệu phản hồi về sequence để kiểm tra (như APB, AHB) hoặc các giao thức hỗ trợ \textit{Pipelined / Out-of-order Transactions} (như AXI), UVM cung cấp cơ chế \textit{handshake} tách rời yêu cầu và phản hồi thông qua bộ ba \texttt{start\_item(req)} -- \texttt{finish\_item(req)} -- \texttt{get\_response(rsp)} phối hợp cùng cặp lệnh \texttt{get(req)} -- \texttt{put(rsp)} tại driver (Hình~\ref{fig:uvm_handshake_comparison}b và Listing~\ref{lst:uvm_sequence_handshake_demo}):
 \begin{itemize}
     \item \textbf{Giải phóng sớm \texttt{finish\_item()} nhờ \texttt{get(req)}}: Khi driver gọi \texttt{seq\_item\_port.get(req)}, phương thức này lấy gói tin khỏi \texttt{REQ FIFO} và \textbf{tự động gọi ngầm \texttt{item\_done()} ngay lập tức}. Nhờ đó, hàm \texttt{finish\_item(req)} bên phía sequence kết thúc ngay khi driver vừa nhận gói tin (sequence có thể phát tiếp giao dịch kế tiếp ngay mà không cần đợi chu kỳ phần cứng hoàn tất, hoặc gọi \texttt{get\_response(rsp)} để chờ gói dữ liệu đọc trả về).
     \item \textbf{Quy trình 4 bước tạo và trả gói phản hồi \texttt{rsp} tại Driver}:
     \begin{enumerate}
-        \item Sau khi lái bus và thu dữ liệu từ giao diện, driver tạo bản sao sâu từ gói yêu cầu thông qua lệnh \texttt{\$cast(rsp, req.clone());}.
+        \item Sau khi lái bus và thu dữ liệu từ \texttt{interface}, driver tạo bản sao sâu từ gói yêu cầu thông qua lệnh \texttt{\$cast(rsp, req.clone());}.
         \item \textbf{Sao chép mã định tuyến bắt buộc}: Gọi \textbf{\texttt{rsp.set\_id\_info(req);}} để chép \texttt{sequence\_id} và \texttt{transaction\_id} từ \texttt{req} sang \texttt{rsp}. Nếu thiếu dòng lệnh này, sequencer sẽ không biết phải trả \texttt{rsp} về sequence nào.
         \item Gán dữ liệu đọc thu được vào gói phản hồi (ví dụ: \texttt{rsp.data = 32'hCAFE\_CAFE;}).
         \item Đẩy gói phản hồi vào \texttt{RSP FIFO} qua lệnh \textbf{\texttt{seq\_item\_port.put(rsp);}} để đánh thức hàm \texttt{get\_response(rsp)} đang chờ phía sequence.
@@ -1784,11 +1784,11 @@ Cơ chế bắt tay tiêu chuẩn đầu tiên vận hành theo mô hình đồn
 
     \node[font=\sffamily\scriptsize\bfseries, text=bkblue] at (4.20, -2.80) {(b) Mode 2: \texttt{get(req)} + \texttt{put(rsp)} \& \texttt{get\_response(rsp)}};
 \end{tikzpicture}
-\caption{Đối chiếu hai giao thức bắt tay giữa \texttt{uvm\_sequence}, \texttt{uvm\_sequencer} và \texttt{uvm\_driver}: (a) đồng bộ khóa chặt qua \texttt{get\_next\_item()}/\texttt{item\_done()} và (b) tách rời gói phản hồi qua \texttt{get(req)}/\texttt{put(rsp)}.}
+\caption{Đối chiếu hai giao thức \textit{handshake} giữa \texttt{uvm\_sequence}, \texttt{uvm\_sequencer} và \texttt{uvm\_driver}: (a) đồng bộ khóa chặt qua \texttt{get\_next\_item()}/\texttt{item\_done()} và (b) tách rời gói phản hồi qua \texttt{get(req)}/\texttt{put(rsp)}.}
 \label{fig:uvm_handshake_comparison}
 \end{figure}
 
-\begin{lstlisting}[language=SystemVerilog, label={lst:uvm_sequence_handshake_demo}, caption={Triển khai chu trình bắt tay \texttt{get(req)} -- \texttt{put(rsp)} và khởi chạy sequence từ \texttt{uvm\_test}.}]
+\begin{lstlisting}[language=SystemVerilog, label={lst:uvm_sequence_handshake_demo}, caption={Triển khai chu trình handshake \texttt{get(req)} -- \texttt{put(rsp)} và khởi chạy sequence từ \texttt{uvm\_test}.}]
 // 1. UVM Sequence generating READ transactions & checking driver response
 class apb_read_sequence extends uvm_sequence #(apb_transaction);
   `uvm_object_utils(apb_read_sequence)
@@ -1852,7 +1852,7 @@ endclass
 
 \subsection{TLM Concepts, Control Flow vs.\ Data Flow, and Graphical Symbols}
 
-\textbf{Transaction-Level Modeling (TLM)} là cơ chế truyền thông chuẩn hóa giữa các thành phần \texttt{uvm\_component} trong môi trường kiểm thử thông qua việc trao đổi trực tiếp con trỏ đối tượng giao dịch (\texttt{uvm\_sequence\_item}) thay vì nối dây tín hiệu rời rạc. Toàn bộ các cổng giao tiếp TLM được khởi tạo bằng hàm tạo \texttt{new()} trong \texttt{new()} hoặc \texttt{build\_phase}, liên kết với nhau qua phương thức \texttt{connect()} tại \texttt{connect\_phase} (theo chiều từ dưới lên), và thực thi truyền nhận gói tin trong suốt \texttt{run\_phase}.
+\textbf{Transaction-Level Modeling (TLM)} là cơ chế truyền thông chuẩn hóa giữa các thành phần \texttt{uvm\_component} trong môi trường kiểm thử thông qua việc trao đổi trực tiếp con trỏ đối tượng giao dịch (\texttt{uvm\_sequence\_item}) thay vì nối dây tín hiệu rời rạc. Toàn bộ các cổng giao tiếp TLM được khởi tạo bằng \textit{constructor} \texttt{new()} trong \texttt{new()} hoặc \texttt{build\_phase}, liên kết với nhau qua phương thức \texttt{connect()} tại \texttt{connect\_phase} (theo chiều từ dưới lên), và thực thi truyền nhận gói tin trong suốt \texttt{run\_phase}.
 
 Để thiết kế đúng kết nối TLM, cần phân biệt rõ hai khái niệm \textbf{dòng dữ liệu (\textit{Data Flow})} và \textbf{dòng điều khiển (\textit{Control Flow})}:
 \begin{itemize}
@@ -1884,7 +1884,7 @@ Trong kết nối điểm-tới-điểm trực tiếp giữa \texttt{producer} v
 \begin{enumerate}
     \item \textbf{Chế độ Đẩy -- Push Mode (\texttt{Producer put data to Consumer})}:
     \begin{itemize}
-        \item \texttt{producer} khai báo \texttt{uvm\_blocking\_put\_port \#(simple\_trans) put\_port;}, khởi tạo qua \texttt{put\_port = new("put\_port", this);} trong hàm tạo \texttt{new()}. Tại \texttt{run\_phase}, sau khi tạo và ngẫu nhiên hóa gói tin \texttt{trans}, \texttt{producer} chủ động đẩy dữ liệu sang đích bằng lời gọi \texttt{put\_port.put(trans);}.
+        \item \texttt{producer} khai báo \texttt{uvm\_blocking\_put\_port \#(simple\_trans) put\_port;}, khởi tạo qua \texttt{put\_port = new("put\_port", this);} trong \textit{constructor} \texttt{new()}. Tại \texttt{run\_phase}, sau khi tạo và ngẫu nhiên hóa gói tin \texttt{trans}, \texttt{producer} chủ động đẩy dữ liệu sang đích bằng lời gọi \texttt{put\_port.put(trans);}.
         \item \texttt{consumer} khai báo cổng nhận \texttt{uvm\_blocking\_put\_imp \#(simple\_trans, consumer) put\_\allowbreak export;} (nhận 2 tham số kiểu: kiểu gói tin \texttt{simple\_trans} và chính tên lớp chứa hàm thực thi \texttt{consumer}), đồng thời định nghĩa tường minh \texttt{task put(simple\_trans trans);} để xử lý gói tin nhận được.
         \item Tại \texttt{env::connect\_phase}, kết nối được thiết lập bằng \texttt{prod.put\_\allowbreak port.connect(cons.\allowbreak put\_export);}. Khi \texttt{producer} gọi \texttt{put\_port.put(trans)}, hàm \texttt{cons.put(trans)} lập tức được kích hoạt.
     \end{itemize}
@@ -1908,7 +1908,7 @@ Khi hai thành phần hoạt động ở hai tốc độ xử lý lệch nhau ho
         \item \texttt{consumer} kết nối cổng kéo vào đầu ra FIFO: \texttt{cons.get\_port.connect(tlm\_fifo.get\_\allowbreak export);}. Nếu FIFO rỗng (\texttt{tlm\_fifo.is\_empty() == 1}), lệnh \texttt{get()} tự động chờ cho tới khi có gói tin mới; phương thức \texttt{tlm\_fifo.used()} trả về số gói tin hiện đang lưu trong bộ đệm.
     \end{itemize}
 
-    \item \textbf{Cổng phát quảng bá \texttt{uvm\_analysis\_port \#(T)}} (Hình~\ref{fig:uvm_tlm_topologies}d): Khác với \texttt{put\_port}/\texttt{get\_port} chỉ nối được 1-1 và có thể gây trễ mô phỏng (\texttt{task}), cổng phân tích \texttt{uvm\_analysis\_port \#(T)} (ký hiệu hình thoi $\lozenge$) cho phép một thành phần quan sát (như \texttt{Monitor}) kết nối tới \textbf{0, 1 hoặc nhiều} thành phần đích (\texttt{Reference Model}, \texttt{Coverage Collector}, \texttt{Scoreboard}). Khi \texttt{Monitor} gọi hàm \texttt{analysis\_port.write(trans);}, UVM lần lượt kích hoạt hàm \texttt{function void write(T trans);} cài đặt tại từng \texttt{uvm\_analysis\_imp \#(T, IMP)} đã kết nối trong thời gian mô phỏng bằng 0.
+    \item \textbf{Cổng phát quảng bá \texttt{uvm\_analysis\_port \#(T)}} (Hình~\ref{fig:uvm_tlm_topologies}d): Khác với \texttt{put\_port}/\texttt{get\_port} chỉ nối được 1-1 và có thể gây trễ mô phỏng (\texttt{task}), \textit{analysis port} \texttt{uvm\_analysis\_port \#(T)} (ký hiệu hình thoi $\lozenge$) cho phép một thành phần quan sát (như \texttt{Monitor}) kết nối tới \textbf{0, 1 hoặc nhiều} thành phần đích (\texttt{Reference Model}, \texttt{Coverage Collector}, \texttt{Scoreboard}). Khi \texttt{Monitor} gọi hàm \texttt{analysis\_port.write(trans);}, UVM lần lượt kích hoạt hàm \texttt{function void write(T trans);} cài đặt tại từng \texttt{uvm\_analysis\_imp \#(T, IMP)} đã kết nối trong thời gian mô phỏng bằng 0.
 \end{itemize}
 
 \begin{figure}[H]
@@ -2088,23 +2088,23 @@ endclass
 
 \subsection{UVM Monitor Architecture and Pin-to-Transaction Extraction}
 
-Trong kiến trúc \texttt{uvm\_agent}, lớp người dùng \texttt{apb\_monitor} kế thừa trực tiếp từ lớp cơ sở \texttt{uvm\_monitor}. Khác biệt cốt lõi giữa \texttt{uvm\_monitor} và \texttt{uvm\_driver} nằm ở tính chất \textbf{hoàn toàn thụ động (\textit{Always Passive})}: Monitor tuyệt đối không bao giờ lái hay làm thay đổi giá trị bất kỳ đường tín hiệu nào trên giao diện vật lý mà chỉ lấy mẫu (\textit{sample}) chuỗi hoạt động mức chân (\textit{pin-level activity}) theo sườn xung nhịp, giải mã giao thức bus và đóng gói thành đối tượng giao dịch mức cao (\textit{transaction-level object}). Nhờ đặc tính thụ động này, \texttt{uvm\_monitor} luôn được khởi tạo trong cả hai chế độ hoạt động \texttt{UVM\_ACTIVE} và \texttt{UVM\_PASSIVE} của Agent.
+Trong kiến trúc \texttt{uvm\_agent}, lớp người dùng \texttt{apb\_monitor} kế thừa trực tiếp từ lớp cơ sở \texttt{uvm\_monitor}. Khác biệt cốt lõi giữa \texttt{uvm\_monitor} và \texttt{uvm\_driver} nằm ở tính chất \textbf{hoàn toàn thụ động (\textit{Always Passive})}: Monitor tuyệt đối không bao giờ lái hay làm thay đổi giá trị bất kỳ đường tín hiệu nào trên \texttt{interface} vật lý mà chỉ lấy mẫu (\textit{sample}) chuỗi hoạt động mức chân (\textit{pin-level activity}) theo sườn \texttt{clock}, giải mã giao thức bus và đóng gói thành đối tượng giao dịch mức cao (\textit{transaction-level object}). Nhờ đặc tính thụ động này, \texttt{uvm\_monitor} luôn được khởi tạo trong cả hai chế độ hoạt động \texttt{UVM\_ACTIVE} và \texttt{UVM\_PASSIVE} của Agent.
 
 Chu trình hoạt động của một \texttt{uvm\_monitor} tiêu chuẩn tập trung vào hai pha chính:
 \begin{itemize}
-    \item \textbf{Khởi tạo cổng phân tích và lấy \texttt{virtual interface} (\texttt{new()} \& \texttt{build\_phase})}: Khai báo cổng phát quảng bá \texttt{uvm\_analysis\_port \#(apb\_transaction) item\_observed\_\allowbreak port;}, khởi tạo đối tượng cổng bằng \texttt{new("item\_observed\_port", this)} và truy xuất con trỏ \texttt{virtual interface} từ cơ sở dữ liệu cấu hình \texttt{uvm\_config\_db}.
-    \item \textbf{Trích xuất và phát quảng bá gói tin (\texttt{run\_phase})}: Chạy vòng lặp \texttt{forever} đồng bộ theo xung nhịp giao diện để phát hiện chu kỳ truyền hợp lệ (ví dụ: sườn lên \texttt{PCLK} khi \texttt{PSEL \&\& PENABLE \&\& PREADY}), cấp phát một đối tượng \texttt{trans} mới, ghi nhận địa chỉ (\texttt{PADDR}), chiều truyền (\texttt{PWRITE}), dữ liệu (\texttt{PWDATA}/\texttt{PRDATA}) rồi phát tức thời tới toàn bộ các khối kiểm tra thông qua lời gọi \texttt{item\_observed\_port.write(trans);}.
+    \item \textbf{Khởi tạo \textit{analysis port} và lấy \texttt{virtual interface} (\texttt{new()} \& \texttt{build\_phase})}: Khai báo \textit{analysis port} \texttt{uvm\_analysis\_port \#(apb\_transaction) item\_observed\_\allowbreak port;}, khởi tạo đối tượng cổng bằng \texttt{new("item\_observed\_port", this)} và truy xuất con trỏ \texttt{virtual interface} từ \texttt{uvm\_config\_db}.
+    \item \textbf{Trích xuất và phát quảng bá gói tin (\texttt{run\_phase})}: Chạy vòng lặp \texttt{forever} đồng bộ theo \texttt{clock} của \texttt{interface} để phát hiện chu kỳ truyền hợp lệ (ví dụ: sườn lên \texttt{PCLK} khi \texttt{PSEL \&\& PENABLE \&\& PREADY}), cấp phát một đối tượng \texttt{trans} mới, ghi nhận địa chỉ (\texttt{PADDR}), chiều truyền (\texttt{PWRITE}), dữ liệu (\texttt{PWDATA}/\texttt{PRDATA}) rồi phát tức thời tới toàn bộ các khối kiểm tra thông qua lời gọi \texttt{item\_observed\_port.write(trans);}.
 \end{itemize}
 
 \subsection{Single-Port UVM Scoreboard and Verification Phases}
 
-Lớp bảng điểm người dùng (\texttt{apb\_scoreboard}) kế thừa từ \texttt{uvm\_scoreboard}, đóng vai trò trung tâm thu thập các giao dịch thực tế do Monitor quan sát được trên bus để thực hiện hai nhiệm vụ kiểm tra tự động (Hình~\ref{fig:uvm_mon_sb_arch}a):
+Lớp \texttt{scoreboard} người dùng (\texttt{apb\_scoreboard}) kế thừa từ \texttt{uvm\_scoreboard}, đóng vai trò trung tâm thu thập các giao dịch thực tế do Monitor quan sát được trên bus để thực hiện hai nhiệm vụ kiểm tra tự động (Hình~\ref{fig:uvm_mon_sb_arch}a):
 \begin{enumerate}
-    \item \textbf{Kiểm tra toàn vẹn dữ liệu (\textit{Data Integrity Checking})}: Đối chiếu gói tin thu được từ DUT với giá trị kỳ vọng (\textit{Expected Data}) sinh ra từ mô hình tham chiếu (\textit{Reference Model / Predictor}) hoặc mảng bộ nhớ bóng (\textit{Shadow Memory}) nội bộ để xác nhận DUT xử lý đúng đặc tả thiết kế.
+    \item \textbf{Kiểm tra toàn vẹn dữ liệu (\textit{Data Integrity Checking})}: Đối chiếu gói tin thu được từ DUT với giá trị kỳ vọng (\textit{Expected Data}) sinh ra từ \textit{Reference Model / Predictor} hoặc \textit{Shadow Memory} nội bộ để xác nhận DUT xử lý đúng đặc tả thiết kế.
     \item \textbf{Theo dõi độ phủ chức năng (\textit{Functional Coverage Tracking})}: Kích hoạt lấy mẫu các nhóm \texttt{covergroup} mức giao dịch nhằm đánh giá xem toàn bộ các kịch bản giao thức và trường hợp biên (\textit{corner cases}) đã được kiểm thử đầy đủ hay chưa.
 \end{enumerate}
 
-Trong mô hình \textbf{bảng điểm đơn cổng (\textit{Single-Port Scoreboard})}, lớp \texttt{apb\_scoreboard} khai báo một cổng đích \texttt{uvm\_analysis\_imp \#(apb\_transaction, apb\_scoreboard) item\_\allowbreak collected\_export;}, khởi tạo cổng bằng \texttt{new("item\_collected\_export", this)} tại \texttt{build\_\allowbreak phase}, và định nghĩa hàm nhận \texttt{virtual function void write(apb\_transaction trans);}. Tại \texttt{apb\_environment::connect\_phase}, đường truyền từ Monitor lên Scoreboard được nối trực tiếp bằng lệnh:
+Trong mô hình \textbf{\textit{Single-Port Scoreboard}}, lớp \texttt{apb\_scoreboard} khai báo một cổng đích \texttt{uvm\_analysis\_\allowbreak imp \#(apb\_\allowbreak transaction, apb\_\allowbreak scoreboard) item\_\allowbreak collected\_\allowbreak export;}, khởi tạo cổng bằng \texttt{new("item\_\allowbreak collected\_\allowbreak export", this)} tại \texttt{build\_\allowbreak phase}, và định nghĩa hàm nhận \texttt{virtual function void write(apb\_\allowbreak transaction trans);}. Tại \texttt{apb\_\allowbreak environment::\allowbreak connect\_phase}, đường truyền từ Monitor lên Scoreboard được nối trực tiếp bằng lệnh:
 \begin{center}
 \texttt{apb\_agt.monitor.item\_observed\_port.connect(apb\_sb.item\_collected\_export);}
 \end{center}
@@ -2112,7 +2112,7 @@ Ngoài \texttt{build\_phase} và \texttt{run\_phase}, một \texttt{uvm\_scorebo
 
 \subsection{Multi-Port Scoreboard Using \texttt{`uvm\_analysis\_imp\_decl}}
 
-Trong các bài toán kiểm thử thực tế có nhiều giao diện (ví dụ: khối thiết kế \textbf{I2C with APB DUT} gồm giao diện cấu hình thanh ghi APB và giao diện truyền chuỗi I2C như Hình~\ref{fig:uvm_mon_sb_arch}b), một bảng điểm duy nhất (\texttt{i2c\_scoreboard}) cần nhận đồng thời gói tin từ cả \texttt{apb\_monitor} lẫn \texttt{i2c\_monitor}. Tuy nhiên, lớp \texttt{uvm\_analysis\_imp} mặc định luôn gọi cố định hàm \texttt{write(trans)}, trong khi SystemVerilog không cho phép nạp chồng (\textit{overload}) hai hàm trùng tên \texttt{write()} trong cùng một lớp \texttt{uvm\_scoreboard}.
+Trong các bài toán kiểm thử thực tế có nhiều \texttt{interface} (ví dụ: khối thiết kế \textbf{I2C with APB DUT} gồm \texttt{interface} cấu hình thanh ghi APB và \texttt{interface} truyền chuỗi I2C như Hình~\ref{fig:uvm_mon_sb_arch}b), một khối \texttt{scoreboard} duy nhất (\texttt{i2c\_scoreboard}) cần nhận đồng thời gói tin từ cả \texttt{apb\_monitor} lẫn \texttt{i2c\_monitor}. Tuy nhiên, lớp \texttt{uvm\_analysis\_imp} mặc định luôn gọi cố định hàm \texttt{write(trans)}, trong khi SystemVerilog không cho phép nạp chồng (\textit{overload}) hai hàm trùng tên \texttt{write()} trong cùng một lớp \texttt{uvm\_scoreboard}.
 
 Để giải quyết giới hạn này, thư viện UVM cung cấp macro tạo lớp cổng hậu tố \textbf{\texttt{`uvm\_\allowbreak analysis\_imp\_decl(<\_suffix>)}} theo quy trình 5 bước tiêu chuẩn (Listing~\ref{lst:uvm_mon_multiport_sb}):
 \begin{enumerate}
@@ -2223,11 +2223,11 @@ Trong các bài toán kiểm thử thực tế có nhiều giao diện (ví dụ
     \node[font=\sffamily\scriptsize\bfseries, text=teal!80!black] at (3.62, -2.92)
         {(b) Multi-port \texttt{i2c\_scoreboard} (\texttt{`uvm\_analysis\_imp\_decl})};
 \end{tikzpicture}
-\caption{Kiến trúc kết nối \texttt{uvm\_monitor} và \texttt{uvm\_scoreboard}: (a) bảng điểm đơn cổng dùng \texttt{uvm\_analysis\_imp} và (b) bảng điểm đa cổng dùng macro \texttt{`uvm\_analysis\_imp\_decl} cho DUT đa giao diện.}
+\caption{Kiến trúc kết nối \texttt{uvm\_monitor} và \texttt{uvm\_scoreboard}: (a) \textit{Single-Port Scoreboard} dùng \texttt{uvm\_analysis\_imp} và (b) \textit{Multi-Port Scoreboard} dùng macro \texttt{`uvm\_analysis\_imp\_decl} cho DUT đa \texttt{interface}.}
 \label{fig:uvm_mon_sb_arch}
 \end{figure}
 
-\begin{lstlisting}[language=SystemVerilog, label={lst:uvm_mon_multiport_sb}, caption={Triển khai \texttt{apb\_monitor} và bảng điểm đa cổng \texttt{i2c\_scoreboard} sử dụng \texttt{`uvm\_analysis\_imp\_decl}.}]
+\begin{lstlisting}[language=SystemVerilog, label={lst:uvm_mon_multiport_sb}, caption={Triển khai \texttt{apb\_monitor} và Multi-Port Scoreboard \texttt{i2c\_scoreboard} sử dụng \texttt{`uvm\_analysis\_imp\_decl}.}]
 // 1. Passive UVM Monitor extracting pin-level activity into transactions
 class apb_monitor extends uvm_monitor;
   `uvm_component_utils(apb_monitor)
@@ -2307,9 +2307,9 @@ endclass
 
 \subsection{Bridging Static Modules and Dynamic Objects via \texttt{uvm\_config\_db}}
 
-Một hệ thống testbench hoàn chỉnh luôn bao gồm ba nhóm thực thể chính: khối thiết kế phần cứng \textbf{DUT} (\texttt{module}), giao diện tín hiệu vật lý \textbf{SystemVerilog Interface} (\texttt{apb\_interface}) và cây đối tượng kiểm thử động \textbf{UVM Class Objects} (\texttt{test}, \texttt{env}, \texttt{agent}, \texttt{driver}, \texttt{monitor}). Tại cấp cao nhất \texttt{module testbench}, việc nối dây trực tiếp giữa \texttt{apb\_interface} và \texttt{DUT} rất đơn giản vì cả hai đều là các thực thể tĩnh (\textit{static elaborations}). Tuy nhiên, các lớp đối tượng UVM lại được cấp phát động trên vùng nhớ Heap lúc chạy mô phỏng và không có cổng tín hiệu vật lý.
+Một hệ thống testbench hoàn chỉnh luôn bao gồm ba nhóm thực thể chính: khối thiết kế phần cứng \textbf{DUT} (\texttt{module}), \textbf{SystemVerilog Interface} vật lý (\texttt{apb\_interface}) và cây đối tượng kiểm thử động \textbf{UVM Class Objects} (\texttt{test}, \texttt{env}, \texttt{agent}, \texttt{driver}, \texttt{monitor}). Tại cấp cao nhất \texttt{module testbench}, việc nối dây trực tiếp giữa \texttt{apb\_interface} và \texttt{DUT} rất đơn giản vì cả hai đều là các thực thể tĩnh (\textit{static elaborations}). Tuy nhiên, các lớp đối tượng UVM lại được cấp phát động trên vùng nhớ Heap lúc chạy mô phỏng và không có cổng tín hiệu vật lý.
 
-Để giải quyết bài toán kết nối giữa thế giới tĩnh (\texttt{module}/\texttt{interface}) và thế giới động (\texttt{class}), đồng thời hỗ trợ chia sẻ tham số cấu hình xuyên suốt cây phân cấp mà không làm phá vỡ tính đóng gói, UVM cung cấp cơ sở dữ liệu cấu hình tham số hóa kiểu \textbf{\texttt{uvm\_config\_db \#(type T = int)}}. Thông qua cặp phương thức tĩnh \textbf{\texttt{set()}} (ghi dữ liệu vào bảng tra cứu kèm phạm vi đường dẫn) và \textbf{\texttt{get()}} (tra cứu và đọc dữ liệu theo đường dẫn phân cấp của thành phần gọi), mọi thành phần như \texttt{test}, \texttt{env}, \texttt{agent}, \texttt{driver}, \texttt{monitor} hay \texttt{scoreboard} đều có thể trao đổi con trỏ \texttt{virtual interface}, đối tượng cấu hình, số nguyên hoặc chuỗi ký tự một cách chuẩn hóa.
+Để giải quyết bài toán kết nối giữa thế giới tĩnh (\texttt{module}/\texttt{interface}) và thế giới động (\texttt{class}), đồng thời hỗ trợ chia sẻ tham số cấu hình xuyên suốt cây phân cấp mà không làm phá vỡ tính đóng gói, UVM cung cấp \textit{config database} tham số hóa kiểu \textbf{\texttt{uvm\_config\_db \#(type T = int)}}. Thông qua cặp phương thức tĩnh \textbf{\texttt{set()}} (ghi dữ liệu vào \textit{database} kèm phạm vi đường dẫn) và \textbf{\texttt{get()}} (tra cứu và đọc dữ liệu theo đường dẫn phân cấp của thành phần gọi), mọi thành phần như \texttt{test}, \texttt{env}, \texttt{agent}, \texttt{driver}, \texttt{monitor} hay \texttt{scoreboard} đều có thể trao đổi con trỏ \texttt{virtual interface}, đối tượng cấu hình, số nguyên hoặc chuỗi ký tự một cách chuẩn hóa.
 
 \subsection{Syntax and Hierarchical Path Resolution of \texttt{set()} and \texttt{get()}}
 
@@ -2337,8 +2337,8 @@ Hai phương thức tĩnh của lớp \texttt{uvm\_config\_db \#(type T = int)} 
 \texttt{T} & Tham số kiểu (\texttt{type}) & Kiểu dữ liệu của đối tượng lưu trữ (\texttt{virtual apb\_if}, lớp đối tượng cấu hình, \texttt{int}, \texttt{string}, hàng đợi). Kiểu \texttt{T} khi gọi \texttt{get()} phải trùng khớp hoàn toàn với kiểu \texttt{T} lúc gọi \texttt{set()}. \\ \hline
 \texttt{cntxt} & \texttt{uvm\_component} & Điểm gốc phân cấp (\textit{Hierarchical Starting Point}). Truyền \texttt{null} khi gọi từ \texttt{module testbench} (ngoài cây UVM), hoặc truyền con trỏ \texttt{this} khi gọi bên trong một \texttt{uvm\_component}. \\ \hline
 \texttt{inst\_name} & \texttt{string} & Đường dẫn tương đối tính từ \texttt{cntxt} nhằm giới hạn phạm vi thành phần được phép truy cập. UVM tự động ghép chuỗi \texttt{\{cntxt.get\_full\_name(), ".", inst\_name\}} để tạo khóa đường dẫn tuyệt đối (khi gọi \texttt{get()} cho chính mình, truyền \texttt{cntxt = this} và \texttt{inst\_name = ""}). \\ \hline
-\texttt{field\_name} & \texttt{string} & Nhãn định danh mục dữ liệu trong bảng tra cứu (ví dụ: \texttt{"apb\_vif"}). Phải thống nhất giữa lệnh \texttt{set()} và lệnh \texttt{get()}. \\ \hline
-\texttt{value} & \texttt{T} (\texttt{set}) / \texttt{inout T} (\texttt{get}) & Giá trị cần cất vào cơ sở dữ liệu (với \texttt{set}) hoặc biến đích nhận giá trị trả về (với \texttt{get}). Luôn kiểm tra giá trị trả về của \texttt{get()} trong lệnh \texttt{if (!uvm\_config\_db\#(...)::get(...)) `uvm\_fatal(...)}. \\ \hline
+\texttt{field\_name} & \texttt{string} & Nhãn định danh mục dữ liệu trong \textit{config database} (ví dụ: \texttt{"apb\_vif"}). Phải thống nhất giữa lệnh \texttt{set()} và lệnh \texttt{get()}. \\ \hline
+\texttt{value} & \texttt{T} (\texttt{set}) / \texttt{inout T} (\texttt{get}) & Giá trị cần lưu vào \textit{database} (với \texttt{set}) hoặc biến đích nhận giá trị trả về (với \texttt{get}). Luôn kiểm tra giá trị trả về của \texttt{get()} trong lệnh \texttt{if (!uvm\_config\_db\#(...)::get(...)) `uvm\_fatal(...)}. \\ \hline
 \end{tabular}
 \end{table}
 
@@ -2346,13 +2346,13 @@ Hai phương thức tĩnh của lớp \texttt{uvm\_config\_db \#(type T = int)} 
 
 Để truyền con trỏ \texttt{virtual interface} \texttt{apb\_if} từ \texttt{module testbench} xuống tới \texttt{apb\_driver} và \texttt{apb\_monitor} một cách an toàn trong các dự án công nghiệp, UVM khuyến nghị thực hiện \textbf{chuyển tiếp phân cấp từng tầng (\textit{Hierarchical Step-by-Step Propagation})} dọc theo chiều từ trên xuống của \texttt{build\_phase} (Hình~\ref{fig:uvm_config_db_flow} và Listing~\ref{lst:uvm_config_db_chain}):
 \begin{enumerate}
-    \item \textbf{Tại \texttt{module testbench}}: Trong khối \texttt{initial begin} trước lệnh \texttt{run\_test()}, đăng ký giao diện vật lý cho đối tượng gốc \texttt{uvm\_test\_top} qua lệnh \texttt{set(null, "uvm\_test\_top", "apb\_vif", apb\_if);}, tạo bản ghi khóa \texttt{uvm\_test\_top.apb\_vif}.
+    \item \textbf{Tại \texttt{module testbench}}: Trong khối \texttt{initial begin} trước lệnh \texttt{run\_test()}, đăng ký \texttt{interface} vật lý cho đối tượng gốc \texttt{uvm\_test\_top} qua lệnh \texttt{set(null, "uvm\_test\_top", "apb\_vif", apb\_if);}, tạo bản ghi khóa \texttt{uvm\_test\_top.apb\_vif}.
     \item \textbf{Tại \texttt{apb\_base\_test::build\_phase}}: Gọi \texttt{get(this, "", "apb\_vif", apb\_vif)} để lấy \texttt{virtual interface} từ khóa \texttt{uvm\_test\_top.apb\_vif}, khởi tạo \texttt{env}, rồi chuyển tiếp xuống tầng môi trường bằng \texttt{set(this, "env", "apb\_vif", apb\_vif);} (tạo khóa \texttt{uvm\_test\_\allowbreak top.env.apb\_vif}).
     \item \textbf{Tại \texttt{apb\_env::build\_phase}}: Gọi \texttt{get(this, "", "apb\_vif", apb\_vif)}, khởi tạo \texttt{master\_\allowbreak agt}, rồi chuyển tiếp xuống Agent qua \texttt{set(this, "master\_agt", "apb\_vif", apb\_vif);} (tạo khóa \texttt{uvm\_test\_top.env.master\_agt.apb\_vif}).
     \item \textbf{Tại \texttt{apb\_agent::build\_phase}}: Sau khi gọi \texttt{get(this, "", "apb\_vif", apb\_vif)}, nếu Agent ở chế độ \texttt{UVM\_ACTIVE}, Agent khởi tạo đủ 3 thành phần con và gọi cặp lệnh \texttt{set(this, "driver", "apb\_vif", apb\_vif)} cùng \texttt{set(this, "monitor", "apb\_\allowbreak vif", apb\_vif)}. Nếu ở chế độ \texttt{UVM\_PASSIVE}, Agent chỉ khởi tạo \texttt{monitor} và chỉ gọi \texttt{set(this, "monitor", "apb\_vif", apb\_vif)}. Cuối cùng, \texttt{driver} và \texttt{monitor} gọi \texttt{get(this, "", "apb\_vif", apb\_vif)} trong \texttt{build\_phase} của riêng mình.
 \end{enumerate}
 
-\textbf{Cảnh báo về cách dùng ký tự đại diện toàn cục (\texttt{set(null, "*", ...)})}: Một cách viết tắt thường gặp là gọi \texttt{uvm\_config\_db\#(virtual apb\_interface)::set(null, "*", "apb\_vif", apb\_if);} tại \texttt{testbench} (tạo khóa đại diện \texttt{*.apb\_vif}) rồi gọi trực tiếp \texttt{get(null, "*", "apb\_vif", apb\_vif)} bên trong \texttt{agent} hoặc \texttt{driver}. Dù cú pháp này ngắn gọn, \textbf{tuyệt đối không khuyến khích sử dụng trong các testbench thực tế phức tạp}: khi hệ thống có nhiều giao diện cùng loại (ví dụ: 2 hoặc 4 nhánh \texttt{apb\_agent} kết nối vào các cổng APB khác nhau của SoC), ký tự đại diện \texttt{"*"} sẽ ghi đè hoặc cấp nhầm cùng một giao diện vật lý cho mọi Agent trùng tên nhãn \texttt{"apb\_vif"}, gây lỗi nối dây nghiêm trọng rất khó gỡ lỗi.
+\textbf{Cảnh báo về cách dùng ký tự đại diện toàn cục (\texttt{set(null, "*", ...)})}: Một cách viết tắt thường gặp là gọi \texttt{uvm\_config\_db\#(virtual apb\_interface)::set(null, "*", "apb\_vif", apb\_if);} tại \texttt{testbench} (tạo khóa đại diện \texttt{*.apb\_vif}) rồi gọi trực tiếp \texttt{get(null, "*", "apb\_vif", apb\_vif)} bên trong \texttt{agent} hoặc \texttt{driver}. Dù cú pháp này ngắn gọn, \textbf{tuyệt đối không khuyến khích sử dụng trong các testbench thực tế phức tạp}: khi hệ thống có nhiều \texttt{interface} cùng loại (ví dụ: 2 hoặc 4 nhánh \texttt{apb\_agent} kết nối vào các cổng APB khác nhau của SoC), ký tự đại diện \texttt{"*"} sẽ ghi đè hoặc cấp nhầm cùng một \texttt{interface} vật lý cho mọi Agent trùng tên nhãn \texttt{"apb\_vif"}, gây lỗi nối dây nghiêm trọng rất khó gỡ lỗi.
 
 \begin{figure}[H]
 \centering
@@ -2457,7 +2457,7 @@ Hai phương thức tĩnh của lớp \texttt{uvm\_config\_db \#(type T = int)} 
     \draw[->, dashed, line width=0.8pt, draw=teal!80!black] (k5.west) to[out=215, in=10]
         node[pos=0.55, below=-1pt, font=\sffamily\tiny\bfseries, text=teal!80!black] {get()} (vif_drv.east);
 \end{tikzpicture}
-\caption{Cơ chế chuyển tiếp phân cấp \texttt{virtual interface} qua bảng tra cứu \texttt{uvm\_config\_db} từ \texttt{module testbench} xuống \texttt{apb\_base\_test}, \texttt{apb\_env}, \texttt{apb\_agent} và cặp \texttt{driver}/\texttt{monitor}.}
+\caption{Cơ chế chuyển tiếp phân cấp \texttt{virtual interface} qua \texttt{uvm\_config\_db} từ \texttt{module testbench} xuống \texttt{apb\_base\_test}, \texttt{apb\_env}, \texttt{apb\_agent} và cặp \texttt{driver}/\texttt{monitor}.}
 \label{fig:uvm_config_db_flow}
 \end{figure}
 
@@ -2534,11 +2534,11 @@ endclass
 
 \subsection{UVM Messaging System, Severity Levels, and Verbosity Thresholds}
 
-Trong các testbench Verilog/SystemVerilog truyền thống, kỹ sư thường sử dụng hàm hệ thống \texttt{\$display} hoặc \texttt{\$write} để xuất thông tin gỡ lỗi. Cách tiếp cận này bộc lộ ba hạn chế lớn khi quy mô môi trường kiểm thử tăng lên: (1) không có cơ chế phân loại mức độ nghiêm trọng hay lọc khối lượng nhật ký (\textit{message volume}) một cách hệ thống; (2) mỗi khi muốn bật/tắt thông báo gỡ lỗi phải chỉnh sửa mã nguồn và biên dịch lại toàn bộ testbench; và (3) không tự động ghi nhận tên file, số dòng, thời điểm mô phỏng cũng như đường dẫn phân cấp của thành phần phát thông báo.
+Trong các testbench Verilog/SystemVerilog truyền thống, kỹ sư thường sử dụng hàm hệ thống \texttt{\$display} hoặc \texttt{\$write} để xuất thông tin gỡ lỗi. Cách tiếp cận này bộc lộ ba hạn chế lớn khi quy mô môi trường kiểm thử tăng lên: (1) không có cơ chế phân loại mức độ nghiêm trọng hay lọc khối lượng log (\textit{message volume}) một cách hệ thống; (2) mỗi khi muốn bật/tắt thông báo gỡ lỗi phải chỉnh sửa mã nguồn và biên dịch lại toàn bộ testbench; và (3) không tự động ghi nhận tên file, số dòng, thời điểm mô phỏng cũng như đường dẫn phân cấp của thành phần phát thông báo.
 
 Để khắc phục triệt để các nhược điểm trên, UVM cung cấp \textbf{hệ thống báo cáo chuẩn hóa (\textit{UVM Messaging System})} thông qua 4 macro ứng với 4 mức độ nghiêm trọng (\textit{Severity Levels}) và 5 mức ngưỡng chi tiết (\textit{Verbosity Levels}) (Bảng~\ref{tab:uvm_reporting_severity_verbosity}):
 \begin{itemize}
-    \item \textbf{Định dạng dòng nhật ký chuẩn của UVM}: Mỗi lệnh gọi macro báo cáo tự động kết xuất đầy đủ 6 trường thông tin:
+    \item \textbf{Định dạng dòng log chuẩn của UVM}: Mỗi lệnh gọi macro báo cáo tự động kết xuất đầy đủ 6 trường thông tin:
     \begin{center}
     \footnotesize\texttt{UVM\_INFO ./../testcases/apb\_read\_test.sv(13) @ 0: uvm\_test\_top [apb\_read\_test] Start of test}\\
     \scriptsize(\textit{Severity} -- \textit{File(Line)} -- \textit{@ Time} -- \textit{Instance Hierarchy} -- \textit{[Message ID]} -- \textit{Message Text})
@@ -2736,7 +2736,7 @@ endclass
 \label{sec:uvm_vip_file_org}
 % =============================================================================
 
-Sau khi nắm vững toàn bộ các thành phần cốt lõi của UVM từ \texttt{uvm\_sequence\_item}, \texttt{uvm\_sequence}, \texttt{uvm\_agent} (\texttt{sequencer}, \texttt{driver}, \texttt{monitor}), \texttt{uvm\_scoreboard}, \texttt{uvm\_env} cho đến \texttt{uvm\_test}, bước quan trọng tiếp theo trong quy trình công nghiệp là tổ chức cây thư mục dự án, đóng gói khối \textbf{Verification IP (VIP)} và thiết lập chuỗi biên dịch phân cấp (\emph{Hierarchical Compilation Filelists}) sao cho mã nguồn đạt tính mô-đun hóa, tái sử dụng và bảo trì cao nhất.
+Sau khi nắm vững toàn bộ các thành phần cốt lõi của UVM từ \texttt{uvm\_sequence\_item}, \texttt{uvm\_sequence}, \texttt{uvm\_agent} (\texttt{sequencer}, \texttt{driver}, \texttt{monitor}), \texttt{uvm\_scoreboard}, \texttt{uvm\_env} cho đến \texttt{uvm\_test}, bước quan trọng tiếp theo trong quy trình công nghiệp là tổ chức cây thư mục dự án, đóng gói khối \textbf{Verification IP (VIP)} và thiết lập chuỗi biên dịch phân cấp (\emph{Hierarchical Compilation Filelists}) sao cho mã nguồn đạt tính \textit{modular}, tái sử dụng và bảo trì cao nhất.
 
 \subsection{Modular UVM Project Directory Architecture}
 \label{subsec:uvm_project_dir_arch}
@@ -2759,11 +2759,11 @@ Trong một dự án kiểm thử UVM chuẩn công nghiệp (ví dụ kiểm th
 \hline
 \texttt{sequences/} & \texttt{apb\_write\_\allowbreak sequence.sv}, \texttt{apb\_read\_\allowbreak sequence.sv}, \texttt{seq\_pkg.sv} & Chứa các kịch bản tạo mẫu kích thích (\emph{stimulus sequences}) điều khiển VIP phát và thu giao dịch; được đóng gói vào \texttt{seq\_pkg.sv}. \\
 \hline
-\texttt{tb/} & \texttt{apb\_scoreboard.sv}, \texttt{apb\_\allowbreak environment.sv}, \texttt{error\_catcher.sv}, \texttt{env\_pkg.sv}, \texttt{testbench.sv} & Chứa các thành phần kiểm tra cấp hệ thống (\texttt{scoreboard}, \texttt{environment}, \texttt{report\_catcher}, \texttt{coverage}) đóng gói trong \texttt{env\_pkg.sv}, cùng mô-đun đỉnh \texttt{testbench.sv} kết nối \texttt{apb\_if} với DUT. \\
+\texttt{tb/} & \texttt{apb\_scoreboard.sv}, \texttt{apb\_\allowbreak environment.sv}, \texttt{error\_catcher.sv}, \texttt{env\_pkg.sv}, \texttt{testbench.sv} & Chứa các thành phần kiểm tra cấp hệ thống (\texttt{scoreboard}, \texttt{environment}, \texttt{report\_catcher}, \texttt{coverage}) đóng gói trong \texttt{env\_pkg.sv}, cùng \texttt{module} đỉnh \texttt{testbench.sv} kết nối \texttt{apb\_if} với DUT. \\
 \hline
 \texttt{testcases/} & \texttt{apb\_base\_test.sv}, \texttt{apb\_read\_test.sv}, \texttt{test\_pkg.sv} & Chứa lớp kiểm thử cơ sở (\texttt{base\_test}) và toàn bộ các kịch bản kiểm thử (\emph{test scenarios}) khởi chạy \texttt{sequence} trên \texttt{sequencer}; được đóng gói vào \texttt{test\_pkg.sv}. \\
 \hline
-\texttt{sim/} & \texttt{project\_env.bash}, \texttt{rtl.f}, \texttt{tb.f}, \texttt{compile.f}, \texttt{Makefile} & Thư mục thực thi mô phỏng: thiết lập biến môi trường, quản lý danh sách file biên dịch (\texttt{.f}), kịch bản chạy hồi quy và xuất nhật ký. \\
+\texttt{sim/} & \texttt{project\_env.bash}, \texttt{rtl.f}, \texttt{tb.f}, \texttt{compile.f}, \texttt{Makefile} & Thư mục thực thi mô phỏng: thiết lập biến môi trường, quản lý danh sách file biên dịch (\texttt{.f}), kịch bản chạy hồi quy và xuất log. \\
 \hline
 \end{tabular}
 \end{table}
@@ -2942,21 +2942,21 @@ endpackage : env_pkg
 \label{sec:uvm_ral_model}
 % =============================================================================
 
-Hầu hết các vi mạch số hiện đại (từ các khối ngoại vi \texttt{UART}, \texttt{USB}, \texttt{Timer} cho đến các hệ thống SoC phức tạp) đều sở hữu từ hàng chục đến hàng nghìn thanh ghi cấu hình/trạng thái (\emph{Configuration \& Status Registers -- CSRs}) và vùng nhớ nội (\emph{Memories}) được tổ chức theo bản đồ địa chỉ (\emph{Address Map}). Nếu kiểm thử thanh ghi chỉ dựa trên các giao dịch bus mức thấp với địa chỉ gán cứng (ví dụ gọi trực tiếp sequence ghi vào địa chỉ \texttt{0x3000\_0000}), kịch bản kiểm thử sẽ rất khó đọc, tốn công đối chiếu giá trị mặc định sau reset và phải viết lại toàn bộ khi tích hợp khối IP từ cấp đơn vị (\emph{Block/Unit Level -- UT}) lên cấp hệ thống (\emph{System Level -- ST}) do địa chỉ nền (\emph{base address}) hoặc giao thức bus thay đổi.
+Hầu hết các vi mạch số hiện đại (từ các khối ngoại vi \texttt{UART}, \texttt{USB}, \texttt{Timer} cho đến các hệ thống SoC phức tạp) đều sở hữu từ hàng chục đến hàng nghìn thanh ghi cấu hình/trạng thái (\emph{Configuration \& Status Registers -- CSRs}) và vùng nhớ nội (\emph{Memories}) được tổ chức theo \emph{Address Map}. Nếu kiểm thử thanh ghi chỉ dựa trên các giao dịch bus mức thấp với địa chỉ gán cứng (ví dụ gọi trực tiếp sequence ghi vào địa chỉ \texttt{0x3000\_0000}), kịch bản kiểm thử sẽ rất khó đọc, tốn công đối chiếu giá trị mặc định sau reset và phải viết lại toàn bộ khi tích hợp khối IP từ cấp đơn vị (\emph{Block/Unit Level -- UT}) lên cấp hệ thống (\emph{System Level -- ST}) do địa chỉ nền (\emph{base address}) hoặc giao thức bus thay đổi.
 
-Để giải quyết triệt để bài toán trên, UVM cung cấp tầng trừu tượng hóa thanh ghi \textbf{UVM Register Abstraction Layer (RAL)} cho phép mô hình hóa toàn bộ không gian thanh ghi và bộ nhớ của DUT thành một cơ sở dữ liệu hướng đối tượng bậc cao (\texttt{regmodel}).
+Để giải quyết triệt để bài toán trên, UVM cung cấp tầng trừu tượng hóa thanh ghi \textbf{UVM Register Abstraction Layer (RAL)} cho phép mô hình hóa toàn bộ không gian thanh ghi và bộ nhớ của DUT thành một \textit{register database} hướng đối tượng bậc cao (\texttt{regmodel}).
 
 \subsection{Motivation, RAL Building Blocks, and Shadow Value Database}
 \label{subsec:uvm_ral_building_blocks}
 
-Mô hình thanh ghi UVM RAL (\texttt{uvm\_reg\_block}) được xây dựng từ 5 lớp đối tượng phân cấp (lưu ý tất cả đều kế thừa từ \texttt{uvm\_object}, không phải \texttt{uvm\_component}), minh họa tại Hình~\ref{fig:uvm_ral_arch_front_back}a:
+\textit{Register model} UVM RAL (\texttt{uvm\_reg\_block}) được xây dựng từ 5 lớp đối tượng phân cấp (lưu ý tất cả đều kế thừa từ \texttt{uvm\_object}, không phải \texttt{uvm\_component}), minh họa tại Hình~\ref{fig:uvm_ral_arch_front_back}a:
 
 \begin{enumerate}
     \item \textbf{\texttt{uvm\_reg\_field}}: Đơn vị nhỏ nhất mô hình hóa một dải bit liên tiếp có cùng thuộc tính truy cập bên trong một thanh ghi (ví dụ các trường \texttt{rsvd[7:5]}, \texttt{clk\_div[4:3]}, \texttt{load[2]}, \texttt{count\_down[1]} và \texttt{timer\_en[0]} của thanh ghi \texttt{TCR}).
     \item \textbf{\texttt{uvm\_reg}}: Mô hình hóa một thanh ghi phần cứng hoàn chỉnh (ví dụ \texttt{TCR}, \texttt{TSR}, \texttt{TDR}, \texttt{TIE}), chứa bên trong một hoặc nhiều đối tượng \texttt{uvm\_reg\_field}.
     \item \textbf{\texttt{uvm\_mem}}: Mô hình hóa vùng nhớ SRAM/ROM nội bên trong các khối IP lớn (hỗ trợ truy cập đọc/ghi theo địa chỉ mà không lưu bản sao cho từng ô nhớ nhằm tiết kiệm bộ nhớ mô phỏng).
-    \item \textbf{\texttt{uvm\_reg\_map}}: Định nghĩa bản đồ địa chỉ vật lý (\emph{base address}, độ rộng truyền tính theo byte, thứ tự byte \emph{endianness} và độ lệch \emph{offset} của từng thanh ghi/bộ nhớ trên bus đích).
-    \item \textbf{\texttt{uvm\_reg\_block}}: Khối bao đóng toàn bộ các thanh ghi (\texttt{uvm\_reg}), bộ nhớ (\texttt{uvm\_mem}), bản đồ địa chỉ (\texttt{uvm\_reg\_map}) của một khối IP hoặc lồng ghép nhiều khối \texttt{uvm\_reg\_block} con ở cấp SoC.
+    \item \textbf{\texttt{uvm\_reg\_map}}: Định nghĩa \textit{address map} vật lý (\emph{base address}, độ rộng truyền tính theo byte, thứ tự byte \emph{endianness} và độ lệch \emph{offset} của từng thanh ghi/bộ nhớ trên bus đích).
+    \item \textbf{\texttt{uvm\_reg\_block}}: Khối bao đóng toàn bộ các thanh ghi (\texttt{uvm\_reg}), bộ nhớ (\texttt{uvm\_mem}), \textit{address map} (\texttt{uvm\_reg\_map}) của một khối IP hoặc lồng ghép nhiều khối \texttt{uvm\_reg\_block} con ở cấp SoC.
 \end{enumerate}
 
 Song song với giá trị thực tế nằm trong mạch phần cứng RTL (\emph{Actual DUT Value}), mỗi trường và thanh ghi trong \texttt{regmodel} luôn duy trì hai biến trạng thái bản sao (\emph{Shadow Database}):
@@ -2971,8 +2971,8 @@ Song song với giá trị thực tế nằm trong mạch phần cứng RTL (\em
 UVM RAL cho phép kịch bản kiểm thử truy xuất thanh ghi theo hai con đường độc lập mà chỉ cần thay đổi tham số đường dẫn trong lời gọi API (Hình~\ref{fig:uvm_ral_arch_front_back}b):
 
 \begin{itemize}
-    \item \textbf{Truy cập cửa trước (\texttt{UVM\_FRONTDOOR} -- Khuyến nghị chính)}: Giao dịch thanh ghi trừu tượng đi từ \texttt{regmodel} qua bộ chuyển đổi \texttt{uvm\_reg\_adapter} $\rightarrow$ \texttt{sequencer} $\rightarrow$ \texttt{driver} $\rightarrow$ \texttt{virtual interface} vào chân tín hiệu vật lý của DUT. Phương thức này tiêu tốn chu kỳ xung nhịp mô phỏng thực tế và kiểm chứng trọn vẹn mạch giải mã địa chỉ cũng như giao thức bus của RTL.
-    \item \textbf{Truy cập cửa sau (\texttt{UVM\_BACKDOOR})}: Tương tác trực tiếp vào biến tín hiệu thanh ghi bên trong RTL thông qua đường dẫn phân cấp HDL (\emph{hierarchical HDL path} sử dụng giao tiếp DPI/VPI) trong thời gian mô phỏng bằng không (\texttt{0 ns}). Dù hữu ích khi cần nạp nhanh bảng cấu hình lớn hoặc kiểm tra chéo (\emph{ghi Frontdoor -- đọc Backdoor} để cô lập lỗi mạch giải mã bus), việc lạm dụng \texttt{UVM\_BACKDOOR} không được khuyến nghị cho kiểm thử chức năng chính thức vì bỏ qua hoàn toàn logic giao tiếp bus và dễ gãy vỡ khi kỹ sư RTL đổi tên tín hiệu nội bộ.
+    \item \textbf{Truy cập \textit{Frontdoor} (\texttt{UVM\_FRONTDOOR} -- Khuyến nghị chính)}: Giao dịch thanh ghi trừu tượng đi từ \texttt{regmodel} qua \textit{adapter} \texttt{uvm\_reg\_adapter} $\rightarrow$ \texttt{sequencer} $\rightarrow$ \texttt{driver} $\rightarrow$ \texttt{virtual interface} vào chân tín hiệu vật lý của DUT. Phương thức này tiêu tốn chu kỳ \texttt{clock} mô phỏng thực tế và kiểm chứng trọn vẹn mạch giải mã địa chỉ cũng như giao thức bus của RTL.
+    \item \textbf{Truy cập \textit{Backdoor} (\texttt{UVM\_BACKDOOR})}: Tương tác trực tiếp vào biến tín hiệu thanh ghi bên trong RTL thông qua đường dẫn phân cấp HDL (\emph{hierarchical HDL path} sử dụng giao tiếp DPI/VPI) trong thời gian mô phỏng bằng không (\texttt{0 ns}). Dù hữu ích khi cần nạp nhanh bảng cấu hình lớn hoặc kiểm tra chéo (\emph{ghi Frontdoor -- đọc Backdoor} để cô lập lỗi mạch giải mã bus), việc lạm dụng \texttt{UVM\_BACKDOOR} không được khuyến nghị cho kiểm thử chức năng chính thức vì bỏ qua hoàn toàn logic giao tiếp bus và dễ gãy vỡ khi kỹ sư RTL đổi tên tín hiệu nội bộ.
 \end{itemize}
 
 \begin{figure}[H]
@@ -3073,18 +3073,18 @@ UVM RAL cho phép kịch bản kiểm thử truy xuất thanh ghi theo hai con �
     \draw[->, dashed, thick, blue!75!black] (1.02, -0.72) |- (5.86, -3.22) node[pos=0.72, below=-1pt, font=\sffamily\tiny\bfseries, text=blue!80!black] {Frontdoor Bus Path};
     \draw[->, dashed, thick, red!75!black] (rm.north) -- (1.68, 2.75) -| (dut.north) node[pos=0.26, above=-1pt, font=\sffamily\tiny\bfseries, text=red!80!black] {Backdoor HDL Path (0 ns)};
 \end{tikzpicture}
-\caption{Kiến trúc UVM RAL: (a) cấu trúc phân cấp đối tượng \texttt{uvm\_reg\_block} và cơ sở dữ liệu bản sao \texttt{Desired} / \texttt{Mirrored}; (b) tích hợp mô hình thanh ghi với so sánh truy cập \texttt{Frontdoor} và \texttt{Backdoor}.}
+\caption{Kiến trúc UVM RAL: (a) cấu trúc phân cấp đối tượng \texttt{uvm\_reg\_block} và \textit{database} bản sao \texttt{Desired} / \texttt{Mirrored}; (b) tích hợp \textit{register model} với so sánh truy cập \texttt{Frontdoor} và \texttt{Backdoor}.}
 \label{fig:uvm_ral_arch_front_back}
 \end{figure}
 
 \subsection{Implementing uvm\_reg, uvm\_reg\_field, and uvm\_reg\_block}
 \label{subsec:uvm_ral_reg_block_impl}
 
-Khác với các thành phần \texttt{uvm\_component} sử dụng \texttt{build\_phase(uvm\_phase phase)}, các lớp trong mô hình thanh ghi (\texttt{uvm\_reg} và \texttt{uvm\_reg\_block}) định nghĩa một phương thức thông thường \texttt{virtual function void build();} và phải được gọi tường minh khi khởi tạo mô hình. Quy trình xây dựng mô hình thanh ghi cho khối ngoại vi \texttt{8-bit Timer} (gồm 4 thanh ghi 8-bit \texttt{TCR}, \texttt{TSR}, \texttt{TDR}, \texttt{TIE} tại địa chỉ \texttt{0x00..0x03}) gồm hai bước chuẩn (Bảng~\ref{tab:uvm_ral_configure_args} và Listing~\ref{lst:uvm_ral_reg_block_code}):
+Khác với các thành phần \texttt{uvm\_component} sử dụng \texttt{build\_phase(uvm\_phase phase)}, các lớp trong \textit{register model} (\texttt{uvm\_reg} và \texttt{uvm\_reg\_block}) định nghĩa một phương thức thông thường \texttt{virtual function void build();} và phải được gọi tường minh khi khởi tạo mô hình. Quy trình xây dựng \textit{register model} cho khối ngoại vi \texttt{8-bit Timer} (gồm 4 thanh ghi 8-bit \texttt{TCR}, \texttt{TSR}, \texttt{TDR}, \texttt{TIE} tại địa chỉ \texttt{0x00..0x03}) gồm hai bước chuẩn (Bảng~\ref{tab:uvm_ral_configure_args} và Listing~\ref{lst:uvm_ral_reg_block_code}):
 
 \begin{enumerate}
-    \item \textbf{Định nghĩa từng lớp thanh ghi kế thừa từ \texttt{uvm\_reg}} (ví dụ \texttt{timer\_TCR\_reg}): Đăng ký Factory bằng \texttt{`uvm\_object\_utils}, truyền tổng số bit của thanh ghi (\texttt{8}) vào hàm tạo \texttt{super.new(name, 8, UVM\_NO\_COVERAGE)}. Bên trong hàm \texttt{build()}, khởi tạo từng \texttt{uvm\_reg\_field} qua Factory rồi gọi phương thức \texttt{configure()} với đầy đủ 9 tham số thuộc tính phần cứng.
-    \item \textbf{Đóng gói khối mô hình thanh ghi kế thừa từ \texttt{uvm\_reg\_\allowbreak block}} (\texttt{timer\_\allowbreak reg\_\allowbreak block}): Trong hàm \texttt{build()}, với mỗi thanh ghi con ta thực hiện tuần tự 3 lệnh: \texttt{create()} $\rightarrow$ \texttt{configure(this)} $\rightarrow$ \texttt{build()}. Tiếp theo, khởi tạo bản đồ địa chỉ bằng \texttt{create\_map("apb\_map",\allowbreak\ 'h0,\allowbreak\ 1,\allowbreak\ UVM\_\allowbreak LITTLE\_\allowbreak ENDIAN)}, gắn từng thanh ghi vào độ lệch địa chỉ tương ứng qua \texttt{apb\_map.\allowbreak add\_reg(...)}, và bắt buộc kết thúc bằng lệnh \textbf{\texttt{lock\_model();}} để khóa cứng bản đồ địa chỉ, ngăn mọi thay đổi cấu trúc về sau.
+    \item \textbf{Định nghĩa từng lớp thanh ghi kế thừa từ \texttt{uvm\_reg}} (ví dụ \texttt{timer\_TCR\_reg}): Đăng ký Factory bằng \texttt{`uvm\_object\_utils}, truyền tổng số bit của thanh ghi (\texttt{8}) vào \textit{constructor} \texttt{super.new(name, 8, UVM\_NO\_COVERAGE)}. Bên trong hàm \texttt{build()}, khởi tạo từng \texttt{uvm\_reg\_field} qua Factory rồi gọi phương thức \texttt{configure()} với đầy đủ 9 tham số thuộc tính phần cứng.
+    \item \textbf{Đóng gói khối \textit{register model} kế thừa từ \texttt{uvm\_reg\_\allowbreak block}} (\texttt{timer\_\allowbreak reg\_\allowbreak block}): Trong hàm \texttt{build()}, với mỗi thanh ghi con ta thực hiện tuần tự 3 lệnh: \texttt{create()} $\rightarrow$ \texttt{configure(this)} $\rightarrow$ \texttt{build()}. Tiếp theo, khởi tạo \textit{address map} bằng \texttt{create\_map("apb\_map",\allowbreak\ 'h0,\allowbreak\ 1,\allowbreak\ UVM\_\allowbreak LITTLE\_\allowbreak ENDIAN)}, gắn từng thanh ghi vào độ lệch địa chỉ tương ứng qua \texttt{apb\_map.\allowbreak add\_reg(...)}, và bắt buộc kết thúc bằng lệnh \textbf{\texttt{lock\_model();}} để khóa cứng \textit{address map}, ngăn mọi thay đổi cấu trúc về sau.
 \end{enumerate}
 
 \begin{table}[H]
@@ -3095,7 +3095,7 @@ Khác với các thành phần \texttt{uvm\_component} sử dụng \texttt{build
 \renewcommand{\arraystretch}{1.20}
 \begin{tabular}{|p{3.6cm}|p{2.9cm}|p{8.1cm}|}
 \hline
-\textbf{Tham số / Hàm} & \textbf{Kiểu / Ví dụ} & \textbf{Ý nghĩa cấu hình trong mô hình thanh ghi UVM RAL} \\
+\textbf{Tham số / Hàm} & \textbf{Kiểu / Ví dụ} & \textbf{Ý nghĩa cấu hình trong \textit{register model} UVM RAL} \\
 \hline
 \multicolumn{3}{|c|}{\textbf{Chín tham số theo thứ tự của \texttt{field.configure(parent, size, lsb\_pos, access, ...)}}} \\
 \hline
@@ -3117,16 +3117,16 @@ Khác với các thành phần \texttt{uvm\_component} sử dụng \texttt{build
 \hline
 \texttt{9. indiv\_\allowbreak accessible} & \texttt{bit} (\texttt{1} / \texttt{0}) & Đặt bằng \texttt{1} nếu trường có thể được truy cập ghi độc lập trên bus mà không ảnh hưởng tới các trường lân cận. \\
 \hline
-\multicolumn{3}{|c|}{\textbf{Các phương thức ánh xạ bản đồ địa chỉ trong \texttt{uvm\_reg\_block::build()}}} \\
+\multicolumn{3}{|c|}{\textbf{Các phương thức ánh xạ \textit{address map} trong \texttt{uvm\_reg\_block::build()}}} \\
 \hline
-\texttt{create\_map(...)} & \texttt{("apb\_map", 'h0, 1, ...)} & Khởi tạo bản đồ địa chỉ với 4 đối số: tên bản đồ (\texttt{name}), địa chỉ nền (\texttt{base\_addr}), số byte truyền mỗi chu kỳ bus (\texttt{n\_bytes = 1} cho bus 8-bit) và thứ tự byte (\texttt{UVM\_LITTLE\_ENDIAN}). \\
+\texttt{create\_map(...)} & \texttt{("apb\_map", 'h0, 1, ...)} & Khởi tạo \textit{address map} với 4 đối số: tên map (\texttt{name}), địa chỉ nền (\texttt{base\_addr}), số byte truyền mỗi chu kỳ bus (\texttt{n\_bytes = 1} cho bus 8-bit) và thứ tự byte (\texttt{UVM\_LITTLE\_ENDIAN}). \\
 \hline
-\texttt{add\_reg(...)} & \texttt{(TCR, 'h00, "RW")} & Đăng ký đối tượng thanh ghi (\texttt{rg}) vào bản đồ địa chỉ tại độ lệch \texttt{offset} cùng quyền truy cập tổng thể (\texttt{rights = "RW"} hoặc \texttt{"RO"}). \\
+\texttt{add\_reg(...)} & \texttt{(TCR, 'h00, "RW")} & Đăng ký đối tượng thanh ghi (\texttt{rg}) vào \textit{address map} tại độ lệch \texttt{offset} cùng quyền truy cập tổng thể (\texttt{rights = "RW"} hoặc \texttt{"RO"}). \\
 \hline
 \end{tabular}
 \end{table}
 
-\begin{lstlisting}[language=SystemVerilog, caption={Cài đặt lớp thanh ghi \texttt{timer\_TCR\_reg} và khối mô hình thanh ghi \texttt{timer\_reg\_block}.}, label={lst:uvm_ral_reg_block_code}]
+\begin{lstlisting}[language=SystemVerilog, caption={Cài đặt lớp thanh ghi \texttt{timer\_TCR\_reg} và khối register model \texttt{timer\_reg\_block}.}, label={lst:uvm_ral_reg_block_code}]
 // 1. Register Class: 0x00 Timer Configuration Register (TCR - 8 bits)
 class timer_TCR_reg extends uvm_reg;
   `uvm_object_utils(timer_TCR_reg)
@@ -3202,7 +3202,7 @@ Sau khi xây dựng xong mô hình đối tượng \texttt{uvm\_reg\_block}, mô
 Cơ chế phối hợp hai chiều giữa \texttt{uvm\_reg\_adapter} và bộ dự đoán tường minh (\emph{Explicit Predictor}) được minh họa tại Hình~\ref{fig:uvm_ral_adapter_autogen}a và thực thi theo quy trình sau:
 
 \begin{enumerate}
-    \item \textbf{Bộ chuyển đổi hai chiều \texttt{uvm\_reg\_adapter}}: Lớp chuyển đổi người dùng (ví dụ \texttt{timer\_\allowbreak reg2apb\_\allowbreak adapter extends uvm\_reg\_adapter}) đăng ký Factory bằng \texttt{`uvm\_object\_utils}, thiết lập hai cờ điều khiển giao thức trong hàm tạo \texttt{new()} và bắt buộc ghi đè hai hàm ảo thuần túy:
+    \item \textbf{\textit{Adapter} hai chiều \texttt{uvm\_reg\_adapter}}: Lớp \textit{adapter} người dùng (ví dụ \texttt{timer\_\allowbreak reg2apb\_\allowbreak adapter extends uvm\_reg\_adapter}) đăng ký Factory bằng \texttt{`uvm\_object\_utils}, thiết lập hai cờ điều khiển giao thức trong \textit{constructor} \texttt{new()} và bắt buộc ghi đè hai hàm ảo thuần túy:
     \begin{itemize}
         \item Hai cờ cấu hình trong \texttt{new()}: \texttt{supports\_byte\_enable} (đặt \texttt{1} nếu bus đích hỗ trợ mặt nạ ghi từng byte như \texttt{PSTRB}/\texttt{WSTRB}, ngược lại đặt \texttt{0}) và \texttt{provides\_responses} (đặt \texttt{1} nếu \texttt{driver} gửi gói phản hồi riêng qua \texttt{seq\_item\_port.put(rsp)}, hoặc \texttt{0} nếu \texttt{driver} ghi kết quả đọc trực tiếp lên đối tượng yêu cầu \texttt{req}).
         \item \texttt{virtual function uvm\_sequence\_item reg2bus(const ref uvm\_reg\_bus\_op rw)}: Chiều đi xuống --- khởi tạo đối tượng giao dịch của VIP (\texttt{apb\_transaction}), ánh xạ loại truy cập (\texttt{rw.kind == UVM\_WRITE} $\rightarrow$ \texttt{WRITE}/\texttt{READ}), địa chỉ (\texttt{rw.addr}) cùng dữ liệu ghi (\texttt{rw.data}) rồi trả về con trỏ giao dịch cho \texttt{sequencer}.
@@ -3212,8 +3212,8 @@ Cơ chế phối hợp hai chiều giữa \texttt{uvm\_reg\_adapter} và bộ d�
     \item \textbf{Bộ dự đoán tường minh \texttt{uvm\_reg\_predictor \#(BUSTYPE)}}: Thay vì dùng chế độ tự động cập nhật mù (\emph{implicit auto-predict}, không khuyến nghị vì bỏ qua quan sát trên bus thực), môi trường công nghiệp luôn khởi tạo thành phần \texttt{uvm\_reg\_predictor \#(apb\_transaction) apb\_predictor}. Tại \texttt{connect\_phase} của \texttt{uvm\_env}, kỹ sư thực hiện 3 kết nối bắt buộc:
     \begin{itemize}
         \item Gắn \texttt{sequencer} và \texttt{adapter} cho đường \emph{Frontdoor}: \texttt{regmodel.\allowbreak apb\_map.\allowbreak set\_sequencer(\allowbreak apb\_agt.sequencer,\allowbreak\ apb\_adapter);}.
-        \item Trỏ bản đồ địa chỉ và bộ chuyển đổi cho \texttt{predictor}: \texttt{apb\_\allowbreak predictor.map =\allowbreak\ regmodel.\allowbreak apb\_map;} và \texttt{apb\_\allowbreak predictor.\allowbreak adapter =\allowbreak\ apb\_adapter;}.
-        \item Nối cổng phân tích của \texttt{monitor} vào đầu vào \texttt{bus\_in} của \texttt{predictor}: \texttt{apb\_agt.\allowbreak monitor.\allowbreak item\_observed\_port.\allowbreak connect(apb\_predictor.bus\_in);}. Nhờ đó, mọi giao dịch đọc/ghi thực tế trên bus (kể cả giao dịch phát từ sequence truyền thống không qua RAL) đều được \texttt{predictor} dịch ngược bằng \texttt{bus2reg()} để cập nhật chính xác giá trị \texttt{mirrored} trong \texttt{regmodel}.
+        \item Trỏ \textit{address map} và \textit{adapter} cho \texttt{predictor}: \texttt{apb\_\allowbreak predictor.map =\allowbreak\ regmodel.\allowbreak apb\_map;} và \texttt{apb\_\allowbreak predictor.\allowbreak adapter =\allowbreak\ apb\_adapter;}.
+        \item Nối \textit{analysis port} của \texttt{monitor} vào đầu vào \texttt{bus\_in} của \texttt{predictor}: \texttt{apb\_agt.\allowbreak monitor.\allowbreak item\_observed\_port.\allowbreak connect(apb\_predictor.bus\_in);}. Nhờ đó, mọi giao dịch đọc/ghi thực tế trên bus (kể cả giao dịch phát từ sequence truyền thống không qua RAL) đều được \texttt{predictor} dịch ngược bằng \texttt{bus2reg()} để cập nhật chính xác giá trị \texttt{mirrored} trong \texttt{regmodel}.
     \end{itemize}
 \end{enumerate}
 
@@ -3237,7 +3237,7 @@ UVM RAL cung cấp bộ API truy xuất thanh ghi trực quan ở cả cấp to�
 \hline
 \textbf{Phương thức / Sequence} & \textbf{Phân loại} & \textbf{Cơ chế hoạt động \& Tác động lên \texttt{regmodel} / DUT} \\
 \hline
-\multicolumn{3}{|c|}{\textbf{Nhóm 1: Các phương thức truy xuất mô hình thanh ghi (RAL Access APIs)}} \\
+\multicolumn{3}{|c|}{\textbf{Nhóm 1: Các phương thức truy xuất \textit{register model} (RAL Access APIs)}} \\
 \hline
 \texttt{write(status,\allowbreak\ val,\allowbreak\ path)} & \texttt{task} (Bus/0ns) & Ghi giá trị \texttt{val} xuống thanh ghi DUT (qua \texttt{UVM\_FRONTDOOR} hoặc \texttt{UVM\_BACKDOOR}); cập nhật cả \texttt{desired} và \texttt{mirrored}. \\
 \hline
@@ -3263,16 +3263,16 @@ UVM RAL cung cấp bộ API truy xuất thanh ghi trực quan ở cả cấp to�
 \subsection{Built-In Register Sequences, Timing Synchronization, and RAL Auto-Generation}
 \label{subsec:uvm_ral_builtin_seq_autogen}
 
-Một lợi thế vượt trội của UVM RAL là bộ thư viện sequence kiểm tra thanh ghi dựng sẵn (\emph{Pre-Defined Register Sequences} ở Nhóm 2 của Bảng~\ref{tab:uvm_ral_api_sequences}). Để kích hoạt bất kỳ sequence dựng sẵn nào trong kịch bản kiểm thử, kỹ sư chỉ cần gán con trỏ mô hình thanh ghi vào biến thành viên chuẩn mang tên \textbf{\texttt{model}} của sequence (\texttt{reg\_seq.model = env.regmodel;}) rồi gọi \textbf{\texttt{reg\_seq.start(null);}} (tham số \texttt{null} được truyền vào vì \texttt{regmodel} đã tự định tuyến tới \texttt{sequencer} thông qua bản đồ \texttt{apb\_map}). Khi triển khai thực tế trong dự án công nghiệp, cần đặc biệt lưu ý ba kinh nghiệm kỹ thuật sau:
+Một lợi thế vượt trội của UVM RAL là bộ thư viện sequence kiểm tra thanh ghi dựng sẵn (\emph{Pre-Defined Register Sequences} ở Nhóm 2 của Bảng~\ref{tab:uvm_ral_api_sequences}). Để kích hoạt bất kỳ sequence dựng sẵn nào trong kịch bản kiểm thử, kỹ sư chỉ cần gán con trỏ \textit{register model} vào biến thành viên chuẩn mang tên \textbf{\texttt{model}} của sequence (\texttt{reg\_seq.model = env.regmodel;}) rồi gọi \textbf{\texttt{reg\_seq.start(null);}} (tham số \texttt{null} được truyền vào vì \texttt{regmodel} đã tự định tuyến tới \texttt{sequencer} thông qua \texttt{apb\_map}). Khi triển khai thực tế trong dự án công nghiệp, cần đặc biệt lưu ý ba kinh nghiệm kỹ thuật sau:
 
 \begin{enumerate}
     \item \textbf{Loại trừ thanh ghi đặc biệt hoặc trường biến động (\emph{Skip Checking Mechanisms})}: Với các thanh ghi tác động phụ hoặc trường trạng thái được phần cứng tự động thay đổi, ta có hai cách loại trừ khỏi phép kiểm tra tự động:
     \begin{itemize}
-        \item Bỏ qua toàn bộ một thanh ghi bằng cơ sở dữ liệu tài nguyên: \texttt{uvm\_resource\_db\#(bit)::\allowbreak set(\{"REG::",\allowbreak\ regmodel.TSR.get\_full\_name()\},\allowbreak\ "NO\_REG\_BIT\_BASH\_TEST",\allowbreak\ 1);}.
+        \item Bỏ qua toàn bộ một thanh ghi bằng \textit{resource database}: \texttt{uvm\_resource\_db\#(bit)::\allowbreak set(\{"REG::",\allowbreak\ regmodel.TSR.get\_full\_name()\},\allowbreak\ "NO\_REG\_BIT\_BASH\_TEST",\allowbreak\ 1);}.
         \item Tắt đối chiếu riêng một trường bit trong thanh ghi: \texttt{regmodel.TSR.overflow.\allowbreak set\_compare(UVM\_NO\_CHECK);}.
     \end{itemize}
 
-    \item \textbf{Đồng bộ thời điểm lấy mẫu giữa Driver và Predictor trên bus đường ống}: Trên các giao thức bus tách pha địa chỉ và dữ liệu (như \texttt{AHB}), nếu VIP không sử dụng \texttt{clocking block} chuẩn, \texttt{driver} có thể trả dữ liệu đọc về cho sequence dựng sẵn ngay tại sườn lên của tín hiệu \texttt{HREADYOUT}, sớm hơn một nhịp so với thời điểm \texttt{monitor}/\texttt{predictor} lấy mẫu \texttt{HRDATA} tại sườn lên \texttt{HCLK}. Độ lệch này khiến sequence dựng sẵn lấy dữ liệu mới so sánh nhầm với giá trị \texttt{mirrored} cũ chưa kịp cập nhật! Do đó, luôn áp dụng \texttt{clocking block} thống nhất cho cả \texttt{driver} và \texttt{monitor} (hoặc đồng bộ trả kết quả đọc đúng theo cạnh xung nhịp \texttt{HCLK}) khi tích hợp với UVM RAL.
+    \item \textbf{Đồng bộ thời điểm lấy mẫu giữa Driver và Predictor trên \textit{pipelined bus}}: Trên các giao thức bus tách pha địa chỉ và dữ liệu (như \texttt{AHB}), nếu VIP không sử dụng \texttt{clocking block} chuẩn, \texttt{driver} có thể trả dữ liệu đọc về cho sequence dựng sẵn ngay tại sườn lên của tín hiệu \texttt{HREADYOUT}, sớm hơn một nhịp so với thời điểm \texttt{monitor}/\texttt{predictor} lấy mẫu \texttt{HRDATA} tại sườn lên \texttt{HCLK}. Độ lệch này khiến sequence dựng sẵn lấy dữ liệu mới so sánh nhầm với giá trị \texttt{mirrored} cũ chưa kịp cập nhật! Do đó, luôn áp dụng \texttt{clocking block} thống nhất cho cả \texttt{driver} và \texttt{monitor} (hoặc đồng bộ trả kết quả đọc đúng theo cạnh \texttt{clock} \texttt{HCLK}) khi tích hợp với UVM RAL.
 
     \item \textbf{Quy trình tự động sinh mã nguồn RAL (\emph{RAL Auto-Generation Flow})}: Đối với các chip SoC có hàng trăm đến hàng nghìn thanh ghi, kỹ sư DV không viết tay từng lớp \texttt{uvm\_reg} mà định nghĩa bảng đặc tả thanh ghi trên định dạng chuẩn hóa như \textbf{Excel}, \textbf{IP-XACT (XML)} hoặc \textbf{SystemRDL}, sau đó chạy công cụ/kịch bản \emph{RAL Generator} để tự động xuất toàn bộ gói mã nguồn \texttt{uvm\_reg\_block} (Hình~\ref{fig:uvm_ral_adapter_autogen}b). Khi đặc tả thanh ghi thay đổi, nhóm DV chỉ cần hiệu chỉnh file đặc tả và chạy lại công cụ sinh mã mà không phải sửa đổi các kịch bản kiểm thử hiện hành.
 \end{enumerate}
@@ -3450,7 +3450,7 @@ endclass
 \label{sec:uvm_rule_driven_cfg}
 % =============================================================================
 
-Trong chương trình đào tạo UVM tiêu chuẩn (IEEE 1800.2), mỗi khi muốn kiểm thử DUT ở một chế độ hoạt động (\emph{operating mode}) mới, kỹ sư thường minh họa bằng cách viết thêm một lớp SystemVerilog kế thừa từ \texttt{uvm\_test} để ghi đè cấu hình. Tuy nhiên, trong môi trường thiết kế vi mạch công nghiệp quy mô lớn (nơi một khối IP hoặc SoC sở hữu hàng chục chế độ xung nhịp, giao thức, định dạng khung truyền và hàng trăm tổ hợp cấu hình kiểm thử hồi quy), các công ty thường xây dựng tầng sinh cấu hình hướng luật (\textbf{Rule-Driven Configuration Generation}) đặt bên trên nền tảng UVM chuẩn để tự động chuyển đổi các file luật (\texttt{rules}) thành hàng loạt file cấu hình (\texttt{cfg}) cho nhiều bài kiểm thử ở nhiều chế độ khác nhau.
+Trong chương trình đào tạo UVM tiêu chuẩn (IEEE 1800.2), mỗi khi muốn kiểm thử DUT ở một chế độ hoạt động (\emph{operating mode}) mới, kỹ sư thường minh họa bằng cách viết thêm một lớp SystemVerilog kế thừa từ \texttt{uvm\_test} để ghi đè cấu hình. Tuy nhiên, trong môi trường thiết kế vi mạch công nghiệp quy mô lớn (nơi một khối IP hoặc SoC sở hữu hàng chục chế độ \texttt{clock}, giao thức, định dạng khung truyền và hàng trăm tổ hợp cấu hình kiểm thử hồi quy), các công ty thường xây dựng tầng sinh cấu hình hướng luật (\textbf{Rule-Driven Configuration Generation}) đặt bên trên nền tảng UVM chuẩn để tự động chuyển đổi các file luật (\texttt{rules}) thành hàng loạt file cấu hình (\texttt{cfg}) cho nhiều bài kiểm thử ở nhiều chế độ khác nhau.
 
 \subsection{Configuration Objects and Limits of Hardcoded Multi-Mode Tests}
 \label{subsec:uvm_cfg_obj_hardcoded_limits}
@@ -3461,7 +3461,7 @@ Mặc dù \texttt{Configuration Object} giúp gom gọn tham số trong SystemVe
 
 \begin{enumerate}
     \item \textbf{Chi phí biên dịch lại rất lớn (\emph{Re-compilation Bottleneck})}: Nếu mỗi tổ hợp chế độ (ví dụ \emph{Mode Count-Up + Div-2}, \emph{Mode Count-Down + Div-8}, \emph{Mode High-Speed No-Parity}...) được viết thành một lớp \texttt{uvm\_test} cứng trong SystemVerilog, mỗi lần thêm chế độ hoặc chỉnh sửa tham số \texttt{cfg} đều buộc trình mô phỏng EDA (\texttt{VCS}, \texttt{Xcelium}, \texttt{QuestaSim}) phải biên dịch lại gói testbench (tốn từ vài phút đến hàng chục phút với thiết kế lớn).
-    \item \textbf{Ràng buộc phụ thuộc chéo giữa các chế độ (\emph{Cross-Mode Rules})}: Các thanh ghi điều khiển của DUT, chế độ giao thức của VIP và thông số môi trường phụ thuộc chặt chẽ lẫn nhau (ví dụ khi chọn chế độ tốc độ cao thì hệ số chia xung nhịp \texttt{clk\_div} chỉ được phép nằm trong tập \texttt{\{1, 2\}} và tính năng kiểm tra chẵn lẻ phải tắt). Phân tán hàng trăm ràng buộc này trong nhiều file \texttt{*\_test.sv} rất dễ sinh ra tổ hợp chế độ bất hợp lệ.
+    \item \textbf{Ràng buộc phụ thuộc chéo giữa các chế độ (\emph{Cross-Mode Rules})}: Các thanh ghi điều khiển của DUT, chế độ giao thức của VIP và thông số môi trường phụ thuộc chặt chẽ lẫn nhau (ví dụ khi chọn chế độ tốc độ cao thì hệ số chia \texttt{clock} \texttt{clk\_div} chỉ được phép nằm trong tập \texttt{\{1, 2\}} và tính năng kiểm tra chẵn lẻ phải tắt). Phân tán hàng trăm ràng buộc này trong nhiều file \texttt{*\_test.sv} rất dễ sinh ra tổ hợp chế độ bất hợp lệ.
     \item \textbf{Khó đồng bộ cấu hình với mô hình chuẩn ngoại vi (\emph{Golden Model Drift})}: Trong nhiều dự án công nghiệp, mô hình chuẩn (\emph{Reference / C-Model}) được viết bằng C/C++ hoặc Python độc lập với SystemVerilog. Nếu các thông số chế độ chỉ được sinh ngẫu nhiên nội bộ bên trong lớp SystemVerilog, việc trích xuất và đồng bộ chính xác toàn bộ cấu hình sang C-Model cho từng testcase trở nên phức tạp và dễ gây lỗi so sánh giả (\emph{false mismatches}).
 \end{enumerate}
 
@@ -3477,7 +3477,7 @@ Mặc dù \texttt{Configuration Object} giúp gom gọn tham số trong SystemVe
         \item \emph{Luật định hình chế độ (\texttt{mode\_*.rule})}: Mỗi bài kiểm thử hoặc nhóm chế độ chỉ cần một file luật ngắn để ghim cố định các tham số đặc trưng của chế độ mục tiêu (ví dụ \texttt{mode\_up\_fast.rule} khóa hướng đếm lên ở tần số cao; \texttt{mode\_dn\_slow.rule} khóa hướng đếm xuống ở tần số thấp; \texttt{mode\_rand\_regress.rule} mở tự do mọi trường để quét ngẫu nhiên hàng trăm tổ hợp chế độ hợp lệ theo \texttt{seed}).
     \end{itemize}
 
-    \item \textbf{Tầng 2 --- Bộ giải luật và sinh file cấu hình (\emph{Rule Parser \& Config Generator})}: Trước khi chạy mô phỏng, một script tiền xử lý (thường viết bằng \texttt{Python} hoặc \texttt{Perl}) đọc \texttt{base\_config.rule} cùng từng file \texttt{mode\_*.rule} và hạt giống ngẫu nhiên (\texttt{seed}). Công cụ này kiểm tra toàn bộ ràng buộc chéo, giải ra giá trị cụ thể cho mọi tham số chưa ghim cứng, rồi xuất ra hàng loạt \textbf{file cấu hình tường minh (\texttt{*.cfg})} dưới dạng cặp khóa--giá trị (\texttt{KEY = VALUE}). Điểm mạnh cốt lõi là cùng một file \texttt{.cfg} này được cấp đồng thời cho cả UVM Testbench lẫn C/Python Golden Model.
+    \item \textbf{Tầng 2 --- Bộ giải luật và sinh file cấu hình (\emph{Rule Parser \& Config Generator})}: Trước khi chạy mô phỏng, một script tiền xử lý (thường viết bằng \texttt{Python} hoặc \texttt{Perl}) đọc \texttt{base\_config.rule} cùng từng file \texttt{mode\_*.rule} và \texttt{seed} ngẫu nhiên. Công cụ này kiểm tra toàn bộ ràng buộc chéo, giải ra giá trị cụ thể cho mọi tham số chưa ghim cứng, rồi xuất ra hàng loạt \textbf{file cấu hình tường minh (\texttt{*.cfg})} dưới dạng cặp khóa--giá trị (\texttt{KEY = VALUE}). Điểm mạnh cốt lõi là cùng một file \texttt{.cfg} này được cấp đồng thời cho cả UVM Testbench lẫn C/Python Golden Model.
 
     \item \textbf{Tầng 3 --- Bài kiểm thử UVM tổng quát nạp cấu hình động (\emph{Generic Runtime UVM Test})}: Phía SystemVerilog duy trì một lớp kiểm thử dùng chung (ví dụ \texttt{timer\_rule\_test}) cùng bộ thư viện \texttt{uvm\_sequence} chuẩn đã biên dịch sẵn (Hình~\ref{fig:uvm_rule_driven_arch}b):
     \begin{enumerate}
@@ -3608,7 +3608,7 @@ Hình~\ref{fig:uvm_rule_driven_arch} và Listing~\ref{lst:uvm_rule_driven_demo} 
 \label{fig:uvm_rule_driven_arch}
 \end{figure}
 
-Trong Listing~\ref{lst:uvm_rule_driven_demo}, từ các file luật mô tả chế độ đếm lên nhanh (\texttt{mode\_up\_div2.cfg}) hoặc đếm xuống chậm với lưu lượng lớn (\texttt{mode\_dn\_div8.cfg}), chỉ cần duy nhất một lớp \texttt{timer\_rule\_test} để đọc file cấu hình qua \texttt{+CFG\_FILE}, phát đối tượng \texttt{timer\_env\_cfg} xuống toàn môi trường qua \texttt{uvm\_config\_db}, ghi cấu hình chế độ vào phần cứng DUT qua mô hình thanh ghi \texttt{regmodel} và kích hoạt sequence tạo lưu lượng chuẩn \texttt{timer\_traffic\_seq}:
+Trong Listing~\ref{lst:uvm_rule_driven_demo}, từ các file luật mô tả chế độ đếm lên nhanh (\texttt{mode\_up\_div2.cfg}) hoặc đếm xuống chậm với lưu lượng lớn (\texttt{mode\_dn\_div8.cfg}), chỉ cần duy nhất một lớp \texttt{timer\_rule\_test} để đọc file cấu hình qua \texttt{+CFG\_FILE}, phát đối tượng \texttt{timer\_env\_cfg} xuống toàn môi trường qua \texttt{uvm\_config\_db}, ghi cấu hình chế độ vào phần cứng DUT qua \textit{register model} \texttt{regmodel} và kích hoạt sequence tạo lưu lượng chuẩn \texttt{timer\_traffic\_seq}:
 
 \begin{lstlisting}[language=SystemVerilog, caption={Cài đặt đối tượng \texttt{timer\_env\_cfg} và lớp kiểm thử đa chế độ \texttt{timer\_rule\_test} nạp file \texttt{.cfg} sinh từ \texttt{rules}.}, label={lst:uvm_rule_driven_demo}]
 // Generated .cfg files from .rule profiles (no SV recompile):
@@ -3685,7 +3685,7 @@ endclass
 \label{sec:uvm_virtual_sequence}
 % =============================================================================
 
-Ở Mục~\ref{sec:uvm_sequence_handshake}, một đối tượng \texttt{uvm\_sequence\#(REQ)} tiêu chuẩn chỉ sinh ra một kiểu giao dịch duy nhất (\texttt{REQ}) và chạy trực tiếp trên một \texttt{uvm\_sequencer\#(REQ)} gắn với một giao diện vật lý đơn lẻ. Tuy nhiên, các khối IP thực tế và hệ thống SoC hầu như luôn giao tiếp đồng thời qua nhiều giao diện không đồng nhất --- điển hình như khối \texttt{UART IP} vừa có giao diện điều khiển/dữ liệu \textbf{AHB Slave} (nối với \texttt{ahb\_agent}), vừa có đường truyền nối tiếp \textbf{UART TX/RX} (nối với \texttt{uart\_agent}), đi kèm mô hình thanh ghi \textbf{UVM RAL} (\texttt{regmodel}). Để điều phối nhịp nhàng luồng kích thích tuần tự lẫn song song trên nhiều Agent mà không làm phình to hàm \texttt{run\_phase} của \texttt{uvm\_test}, UVM cung cấp cơ chế \textbf{Virtual Sequence} và \textbf{Virtual Sequencer}.
+Ở Mục~\ref{sec:uvm_sequence_handshake}, một đối tượng \texttt{uvm\_sequence\#(REQ)} tiêu chuẩn chỉ sinh ra một kiểu giao dịch duy nhất (\texttt{REQ}) và chạy trực tiếp trên một \texttt{uvm\_sequencer\#(REQ)} gắn với một \texttt{interface} vật lý đơn lẻ. Tuy nhiên, các khối IP thực tế và hệ thống SoC hầu như luôn giao tiếp đồng thời qua nhiều \texttt{interface} không đồng nhất --- điển hình như khối \texttt{UART IP} vừa có \texttt{interface} điều khiển/dữ liệu \textbf{AHB Slave} (nối với \texttt{ahb\_agent}), vừa có đường truyền nối tiếp \textbf{UART TX/RX} (nối với \texttt{uart\_agent}), đi kèm \textit{register model} \textbf{UVM RAL} (\texttt{regmodel}). Để điều phối nhịp nhàng luồng kích thích tuần tự lẫn song song trên nhiều Agent mà không làm phình to hàm \texttt{run\_phase} của \texttt{uvm\_test}, UVM cung cấp cơ chế \textbf{Virtual Sequence} và \textbf{Virtual Sequencer}.
 
 \subsection{Role of Virtual Sequence vs. Protocol Sub-Sequences}
 \label{subsec:uvm_vseq_concept}
@@ -3694,7 +3694,7 @@ Thuật ngữ \emph{``virtual''} trong \textbf{Virtual Sequence} mang ý nghĩa 
 
 \begin{enumerate}
     \item \textbf{Độc lập với kiểu giao dịch vật lý}: Do không tự tạo gói tin mức giao thức, Virtual Sequence kế thừa trực tiếp từ \texttt{uvm\_sequence} mặc định (\texttt{uvm\_sequence\#(\allowbreak uvm\_sequence\_item)}) và khởi tạo bên trong hàm \texttt{body()} các sequence con chuyên biệt (\emph{protocol sub-sequences} như \texttt{ahb\_tx\_seq}, \texttt{uart\_rx\_seq}, hoặc sequence thanh ghi RAL).
-    \item \textbf{Đồng bộ hóa kịch bản đa giao diện (\emph{Multi-Agent Synchronization})}: Cho phép ghép nối chặt chẽ thứ tự thời gian giữa nhiều VIP khác nhau, ví dụ: \emph{Bước 1} lập trình tốc độ Baud qua bus AHB/RAL $\rightarrow$ \emph{Bước 2} dùng khối \texttt{fork ... join} phát đồng thời dữ liệu chiều đi trên \texttt{ahb\_sqr} và dữ liệu chiều về trên \texttt{uart\_sqr} để kiểm thử chế độ song công toàn phần (\emph{Full-Duplex}) $\rightarrow$ \emph{Bước 3} đọc thanh ghi trạng thái ngắt khi cả hai luồng hoàn tất.
+    \item \textbf{Đồng bộ hóa kịch bản đa \texttt{interface} (\emph{Multi-Agent Synchronization})}: Cho phép ghép nối chặt chẽ thứ tự thời gian giữa nhiều VIP khác nhau, ví dụ: \emph{Bước 1} lập trình tốc độ Baud qua bus AHB/RAL $\rightarrow$ \emph{Bước 2} dùng khối \texttt{fork ... join} phát đồng thời dữ liệu chiều đi trên \texttt{ahb\_sqr} và dữ liệu chiều về trên \texttt{uart\_sqr} để kiểm thử chế độ song công toàn phần (\emph{Full-Duplex}) $\rightarrow$ \emph{Bước 3} đọc thanh ghi trạng thái ngắt khi cả hai luồng hoàn tất.
     \item \textbf{Tái sử dụng theo chiều dọc (\emph{Vertical Reuse})}: Đóng gói toàn bộ kịch bản phối hợp của một khối IP thành một lớp \texttt{vseq} độc lập giúp tái sử dụng nguyên vẹn kịch bản đó khi tích hợp khối IP lên môi trường kiểm thử cấp hệ thống (SoC-level) mà không phải chép lại mã nguồn từ \texttt{uvm\_test}.
 \end{enumerate}
 
@@ -3744,7 +3744,7 @@ Thuật ngữ \emph{``virtual''} trong \textbf{Virtual Sequence} mang ý nghĩa 
 \subsection{Implementing Multi-Agent Coordination with Virtual Sequence}
 \label{subsec:uvm_vseq_impl}
 
-Hình~\ref{fig:uvm_virtual_sequence_arch} và Listing~\ref{lst:uvm_virtual_sequence_demo} minh họa kiến trúc phối hợp đa Agent hoàn chỉnh cho bài toán kiểm thử truyền nhận song công (\emph{Full-Duplex}) trên khối \texttt{UART IP} (gồm \texttt{ahb\_agent}, \texttt{uart\_agent} và mô hình thanh ghi \texttt{regmodel}):
+Hình~\ref{fig:uvm_virtual_sequence_arch} và Listing~\ref{lst:uvm_virtual_sequence_demo} minh họa kiến trúc phối hợp đa Agent hoàn chỉnh cho bài toán kiểm thử truyền nhận song công (\emph{Full-Duplex}) trên khối \texttt{UART IP} (gồm \texttt{ahb\_agent}, \texttt{uart\_agent} và \textit{register model} \texttt{regmodel}):
 
 \begin{figure}[H]
 \centering
