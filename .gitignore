@@ -17,8 +17,15 @@
 *.ilg
 *.ind
 
-# Fallback lock-avoidance PDF copies
+# Fallback lock-avoidance & temporary PDF copies
 REPORT/main_v2.*
+REPORT/main_v3.*
+REPORT/main_v4.*
+REPORT/$job.*
+
+# Raw slide captures & temporary presentation exports
+PRESENTATION/CAPTURE_PRESENT/
+PRESENTATION/Tempo.pdf
 
 # OS / editor noise
 .DS_Store

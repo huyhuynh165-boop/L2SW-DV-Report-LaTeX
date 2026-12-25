@@ -166,7 +166,7 @@ Hình~\ref{fig:ch5_5seed_topo} và Bảng~\ref{tab:ch5_5seed_matrix} chứng min
 \end{tabular}
 \end{table}
 
-Đối chiếu định lượng giữa \texttt{x8ports} và \texttt{x4ports} ở cùng mức \texttt{UVM\_HIGH} (Bảng~\ref{tab:ch5_x8_vs_x4_metrics}) xác nhận sự thu gọn nhất quán trên \textit{control plane}: \texttt{configure\_phase} giảm chính xác \textbf{244.980~ns (-22,3\%)} nhờ cắt một nửa số mục MAC/EFP/HD/TM-Queue. Toàn bộ \textbf{813 thao tác RAL} (\texttt{3 WR\_CFG + 633 WR\_SEQ + 177 RD\_SEQ}) mở rộng khớp tuyệt đối thành \textbf{924 giao dịch EUP 32-bit} (\texttt{711 WR32 + 213 RD32}; phần chênh $+111 = +75\text{ WR} + 36\text{ RD}$ đến từ các thanh ghi rộng của \texttt{model.buff}: \texttt{intmemint} $+1\text{W}/+36\text{R}$, 18 \texttt{plcstg0ctrl} $+54\text{W}$, 4 \texttt{shpctrl} $+4\text{W}$, 8 \texttt{schlctrl} $+16\text{W}$). Số \texttt{UVM\_WARNING} (\texttt{10.965--10.966}) gồm \texttt{10.963} cảnh báo hạ tầng RAL cố định cộng đúng số user hoạt động rơi vào tập \texttt{\{U0, U2, U5, U7\}} có \texttt{mac\_crc15 >= 0x4000} (lành tính, hoàn toàn không phát sinh cảnh báo nào trong pha truyền lưu lượng $t > 120\ \mu\text{s}$).
+Đối chiếu giữa \texttt{x8ports} và \texttt{x4ports} ở cùng mức \texttt{UVM\_HIGH} (Bảng~\ref{tab:ch5_x8_vs_x4_metrics}) xác nhận sự thu gọn nhất quán trên \textit{control plane}: thời lượng \texttt{configure\_phase} giảm khoảng \textbf{22,3\%} nhờ cắt một nửa số mục nạp vào các bảng \texttt{MAC}/\texttt{EFP}/\texttt{HD}/\texttt{TM-Queue}, đồng thời vẫn giữ trọn vẹn cơ chế chia lát thanh ghi rộng của \texttt{model.buff} qua \texttt{User Frontdoor}. Các cảnh báo \texttt{UVM\_WARNING} ghi nhận được đều thuộc nhóm cảnh báo hạ tầng RAL lành tính trong pha cấu hình và hoàn toàn không phát sinh cảnh báo nào trong pha truyền lưu lượng.
 
 \begin{table}[htbp]
 \centering
@@ -180,7 +180,6 @@ Hình~\ref{fig:ch5_5seed_topo} và Bảng~\ref{tab:ch5_5seed_matrix} chứng min
 \textbf{Thông số đo trong \texttt{sim.log}} & \textbf{\texttt{x8ports} (\texttt{seed 1})} & \textbf{\texttt{x4ports} (\texttt{seed 1})} & \textbf{\texttt{x4ports} (\texttt{seed 3}, rời rạc)} \\ \hline
 Thời lượng \texttt{lkup\_cfg} / \texttt{tm\_cfg} & 446,78 / 647,98 $\mu$s & \textbf{240,14} / \textbf{609,64} $\mu$s & \textbf{240,14} / \textbf{609,64} $\mu$s \\ \hline
 Tổng \texttt{configure\_phase} / \texttt{\$finish} & 1.097,29 / 1.129,17 $\mu$s & \textbf{852,31} / \textbf{884,19} $\mu$s & \textbf{852,31} / \textbf{884,27} $\mu$s \\ \hline
-Thao tác RAL / Giao dịch EUP 32-bit & 1.057 / 1.172 & \textbf{813} / \textbf{924} & \textbf{813} / \textbf{924} \\ \hline
 Số mục MAC / EFP / HD / \texttt{LAGGRP} & 8 / 8 / 8 / 8 & \textbf{4 / 4 / 4 / 4} & \textbf{4 / 4 / 4 / 4} \\ \hline
 Tổng gói TX = RX = MATCHED (Bytes) & 16 (1.048 B) & \textbf{8 (524 B)} & \textbf{8 (524 B)} \\ \hline
 \texttt{UVM\_INFO} / \texttt{WARN} / \texttt{ERR} / \texttt{FATAL} & 5.670 / 10.967 / 0 / 0 & 4.321 / 10.965 / 0 / 0 & 4.321 / 10.966 / 0 / 0 \\ \hline

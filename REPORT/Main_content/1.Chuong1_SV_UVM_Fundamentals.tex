@@ -1,0 +1,308 @@
+\chapter{SystemVerilog and UVM Fundamentals}
+\label{ch:sv_uvm_fundamentals}
+
+Chương này trình bày tổng quan về môi trường kiểm chứng \textbf{SystemVerilog} và môi trường kiểm chứng \textbf{UVM}, tập trung vào cấu trúc kiến trúc và các cơ chế cốt lõi làm nền tảng lý thuyết chung cho việc xây dựng môi trường kiểm chứng vi mạch hiện đại.
+
+% ==============================================================================
+\section{SystemVerilog Verification Environment}
+\label{sec:sv_env}
+
+So với \textit{testbench} Verilog truyền thống chỉ bơm chuỗi tín hiệu tĩnh và quan sát \textit{waveform} thủ công, SystemVerilog cho phép xây dựng môi trường kiểm chứng hướng đối tượng (\textbf{OOP}) theo định hướng \textit{Coverage-Driven Verification} (\textbf{CDV}). Kiến trúc này phân tách rõ ràng giữa \textbf{miền tĩnh} (\texttt{module testbench}, \texttt{interface}, \textbf{DUT}) và \textbf{miền động} (\texttt{class test}, \texttt{class environment} cùng các khối trao đổi mức giao dịch), như minh họa trên Hình~\ref{fig:sv_layered_env_test}.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    scale=0.96, transform shape,
+    >=Stealth,
+    oop/.style={draw=red!65!black, thick, rounded corners=2.5pt, fill=white, minimum width=2.35cm, minimum height=0.98cm, align=center, font=\sffamily\footnotesize\bfseries, text=black!85},
+    mbx/.style={draw=bkblue, thick, fill=bkblue!16, minimum width=1.45cm, minimum height=0.48cm, align=center, font=\ttfamily\scriptsize\bfseries, text=bkblue},
+    vif/.style={draw=black!75, thick, fill=yellow!32, minimum width=0.98cm, minimum height=0.36cm, align=center, font=\sffamily\tiny\bfseries, text=black},
+    ifblk/.style={draw=orange!75!black, very thick, rounded corners=2.5pt, fill=yellow!16, minimum width=1.35cm, minimum height=3.25cm, align=center},
+    dutblk/.style={draw=black!70, thick, rounded corners=2.5pt, fill=gray!20, minimum width=2.05cm, minimum height=3.05cm, align=center, font=\sffamily\normalsize\bfseries, text=black!85},
+    arr/.style={->, thick, draw=black!80}
+]
+    % 1. Outer Static module testbench
+    \draw[draw=black!85, thick, rounded corners=3pt, fill=gray!4] (-8.25, -2.75) rectangle (8.15, 2.85);
+    \node[anchor=north west, font=\ttfamily\footnotesize\bfseries, text=black!85] at (-8.10, 2.78) {module testbench (Static Top)};
+
+    % 2. Test class box
+    \draw[draw=red!70!black, thick, rounded corners=3pt, fill=red!3] (-7.90, -2.45) rectangle (3.10, 2.28);
+    \node[anchor=north west, font=\ttfamily\footnotesize\bfseries, text=red!70!black] at (-7.75, 2.22) {class test (Scenario Control)};
+
+    % 3. Environment class box
+    \draw[draw=bkblue, thick, rounded corners=3pt, fill=bkblue!4] (-7.55, -2.15) rectangle (1.65, 1.72);
+    \node[anchor=north west, font=\ttfamily\footnotesize\bfseries, text=bkblue] at (-7.40, 1.66) {class environment (Component Container)};
+
+    % Components inside environment
+    \node[oop] (scb)  at (-5.65,  0.72) {Scoreboard};
+    \node[mbx] (s2s)  at (-5.65, -0.32) {s2s\_mb};
+    \node[oop] (stim) at (-5.65, -1.36) {Stimulus};
+
+    \node[mbx] (m2s)  at (-3.05,  0.72) {m2s\_mb};
+    \node[mbx] (s2d)  at (-3.05, -1.36) {s2d\_mb};
+
+    \node[oop] (mon)  at (-0.45,  0.72) {};
+    \node[font=\sffamily\footnotesize\bfseries, text=black!85] at (-0.45, 0.90) {Monitor};
+    \node[vif, anchor=south east] (mon_vif) at (mon.south east) {VIR IF};
+
+    \node[oop] (drv)  at (-0.45, -1.36) {};
+    \node[font=\sffamily\footnotesize\bfseries, text=black!85] at (-0.45, -1.18) {Driver};
+    \node[vif, anchor=south east] (drv_vif) at (drv.south east) {VIR IF};
+
+    % Mailbox wiring inside environment
+    \draw[arr] (stim.north) -- (s2s.south);
+    \draw[arr] (s2s.north) -- (scb.south);
+    \draw[arr] (stim.east) -- (s2d.west);
+    \draw[arr] (s2d.east) -- (drv.west);
+    \draw[arr] (mon.west) -- (m2s.east);
+    \draw[arr] (m2s.west) -- (scb.east);
+
+    % VIR IF pass-through ports on environment and test boundaries
+    \node[vif] (env_vif)  at (1.65, -0.32) {VIR IF};
+    \node[vif] (test_vif) at (3.10, -0.32) {VIR IF};
+
+    % Static physical interface & DUT
+    \node[ifblk] (pif) at (4.75, -0.32) {};
+    \node[rotate=-90, font=\ttfamily\footnotesize\bfseries, text=orange!65!black] at (4.75, -0.32) {interface};
+
+    \node[dutblk] (dut) at (6.90, -0.32) {DUT};
+
+    % VIR IF hierarchical propagation arrows (pif -> test -> env -> drv/mon)
+    \draw[->, very thick, draw=orange!80!black] (pif.west) -- (test_vif.east);
+    \draw[->, very thick, draw=orange!80!black] (test_vif.west) -- (env_vif.east);
+    \draw[->, very thick, draw=orange!80!black] (env_vif.north) to[out=90, in=0] (mon_vif.east);
+    \draw[->, very thick, draw=orange!80!black] (env_vif.south) to[out=-90, in=0] (drv_vif.east);
+
+    % Pin-level bus
+    \draw[<->, ultra thick, draw=bkblue, line width=2.4pt] (pif.east) -- (dut.west);
+\end{tikzpicture}
+\caption{Kiến trúc môi trường kiểm chứng hướng đối tượng phân tầng trong SystemVerilog, tách biệt vùng tĩnh (\texttt{interface}, \textbf{DUT}) và vùng động (\texttt{test}, \texttt{environment}).}
+\label{fig:sv_layered_env_test}
+\end{figure}
+
+\subsection{Layered Testbench Architecture and Static--Dynamic Boundary}
+\label{subsec:sv_layered_arch}
+
+Môi trường kiểm chứng SystemVerilog vận hành dựa trên sự tách biệt hai tầng trừu tượng: tầng \textit{transaction} (đối tượng dữ liệu bậc cao) và tầng \textit{pin} (tín hiệu vật lý của \textbf{DUT}):
+\textbf{\texttt{test} và \texttt{environment}}: Lớp \texttt{test} giữ vai trò điều khiển kịch bản và nhận con trỏ \texttt{virtual interface} từ \texttt{module testbench}; lớp \texttt{environment} đóng vai trò thùng chứa (\textit{container}) khởi tạo và liên kết các thành phần con.
+
+\textbf{\texttt{Stimulus} và \texttt{Driver}}: \texttt{Stimulus} sinh chuỗi \textit{transaction} hợp lệ (hoặc tiêm lỗi) rồi gửi sang \texttt{Driver} và bản sao tham chiếu sang \texttt{Scoreboard}. \texttt{Driver} chuyển đổi \textit{transaction} thành chuỗi tín hiệu đúng giao thức trên các chân ngõ vào của \textbf{DUT}.
+
+\textbf{Passive \texttt{Monitor} và \texttt{Scoreboard}}: \texttt{Monitor} hoạt động thụ động (không lái tín hiệu), lấy mẫu chân \textbf{DUT} để tái dựng \textit{transaction} thực tế. \texttt{Scoreboard} tự động so sánh kết quả kỳ vọng với dữ liệu thực tế để kết luận \textit{Pass/Fail} (\textit{self-checking}).
+
+\textbf{Đồng bộ song song và IPC}: Các khối thực thi đồng thời qua \texttt{fork...join*}, trao đổi \textit{transaction} an toàn luồng qua \texttt{mailbox} (\texttt{s2d\_mb}, \texttt{s2s\_mb}, \texttt{m2s\_mb}) và bảo vệ tài nguyên dùng chung (như bus dùng chung) bằng \texttt{semaphore}.
+
+\textbf{Biên tĩnh--động (\texttt{interface} \& \texttt{vif})}: Vì lớp động không thể truy cập trực tiếp module phần cứng tĩnh, SystemVerilog dùng \texttt{interface} để gom bó tín hiệu giao thức, \texttt{modport} phân quyền chiều I/O, \texttt{clocking block} chống \textit{race condition} và truyền con trỏ \texttt{virtual interface} (\texttt{vif}) xuống \texttt{Driver}/\texttt{Monitor}.
+
+\subsection{Core SystemVerilog Verification Pillars}
+\label{subsec:sv_core_pillars}
+
+Bốn năng lực nền tảng giúp môi trường SystemVerilog vượt trội so với cách kiểm chứng thủ công truyền thống gồm:
+\textbf{OOP và Compile-Once Run-Many}: Cơ chế đóng gói, kế thừa (\texttt{extends}, \texttt{super.new()}), đa hình (\texttt{virtual}) và sao chép sâu (\textit{deep copy}) giúp tái sử dụng \textit{transaction} và các lớp kiểm chứng an toàn. Kết hợp \texttt{\$value\$plusargs}, người dùng đổi kịch bản hoặc số lượng gói ở dòng lệnh mô phỏng mà không biên dịch lại RTL.
+
+\textbf{Constrained-Random Stimulus}: Thay vì liệt kê thủ công từng ca kiểm thử tĩnh, từ khóa \texttt{rand}/\texttt{randc} đi kèm các khối \texttt{constraint} (\texttt{inside}, \texttt{dist}, \texttt{foreach}, \texttt{with}) tự động sinh không gian kiểm thử đa dạng nhưng vẫn hợp lệ; giá trị \texttt{seed} bảo đảm khả năng tái lập chính xác mọi lỗi phát hiện được.
+
+\textbf{Assertions (SVA) và Functional Coverage}: \textbf{SVA} (\texttt{sequence}, \texttt{property}) giám sát liên tục tính hợp lệ của giao thức ở cấp pin, trong khi \texttt{covergroup}/\texttt{coverpoint}/\texttt{cross} định lượng mức độ bao phủ đặc tả chức năng, tạo vòng phản hồi khép kín cho quy trình \textbf{CDV}.
+
+\textbf{Kiểu dữ liệu và bộ chứa linh hoạt}: Phân tách rõ kiểu 4 trạng thái \texttt{logic} (giữ \texttt{X}/\texttt{Z} tại biên \textbf{DUT}) với kiểu 2 trạng thái \texttt{bit}/\texttt{int} (tối ưu tốc độ phần mềm); các bộ chứa \textit{dynamic array}, \textit{queue} (\texttt{FIFO}) và \textit{associative array} (bảng tra cứu thưa) rất phù hợp cho xử lý gói tin và mô hình hóa bảng tra cứu theo khóa.
+
+Dù rất linh hoạt, một \textit{testbench} thuần SystemVerilog tự thiết kế vẫn thiếu chuẩn hóa về vòng đời thực thi, cơ chế thay thế lớp động và đóng gói tái sử dụng giữa nhiều dự án. Đây chính là lý do công nghiệp vi mạch chuẩn hóa lên môi trường kiểm chứng \textbf{UVM}.
+
+\clearpage
+% ==============================================================================
+\section{UVM Verification Environment}
+\label{sec:uvm_env}
+
+\textbf{Universal Verification Methodology (UVM)} chuẩn hóa kiến trúc kiểm chứng trên nền SystemVerilog thông qua thư viện lớp cơ sở thống nhất, quy trình thực thi theo pha (\textbf{UVM Phases}), cơ chế \textbf{Factory}, giao tiếp mức giao dịch \textbf{TLM 1.0}, lớp trừu tượng thanh ghi \textbf{RAL} và hệ thống báo cáo tập trung. Nhờ đó, các giao thức được đóng gói thành \textbf{Verification IP (VIP)} độc lập và tái sử dụng mượt mà giữa nhiều dự án (Hình~\ref{fig:uvm_basic_arch}).
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    scale=0.95, transform shape,
+    >=Stealth,
+    vif/.style={draw=black!80, thick, fill=yellow!32, minimum width=1.02cm, minimum height=0.36cm, align=center, font=\sffamily\tiny\bfseries, text=black},
+    comp/.style={draw=black!75, thick, rounded corners=2pt, align=center, font=\ttfamily\footnotesize\bfseries},
+    ifblk/.style={draw=orange!75!black, very thick, rounded corners=2pt, fill=yellow!16, minimum width=1.18cm, minimum height=4.45cm, align=center},
+    dutblk/.style={draw=black!75, thick, rounded corners=2pt, top color=gray!14, bottom color=gray!38, minimum width=2.15cm, minimum height=5.15cm, align=center, font=\sffamily\normalsize\bfseries, text=black!85}
+]
+    % Outer static testbench module
+    \draw[draw=black!85, very thick, rounded corners=3pt, fill=gray!3] (-8.15, -3.25) rectangle (8.05, 3.35);
+    \node[anchor=north west, font=\ttfamily\footnotesize\bfseries, text=black!85] at (-8.00, 3.28) {testbench (Static Top Module)};
+
+    % Stacked uvm_test cards (showing multiple tests reusing same env)
+    \draw[draw=red!65!black, thick, rounded corners=2.5pt, fill=red!10] (-7.85, -2.65) rectangle (2.65, 2.85);
+    \draw[draw=red!65!black, thick, rounded corners=2.5pt, fill=red!12] (-7.65, -2.80) rectangle (2.85, 2.70);
+    \draw[draw=red!70!black, thick, rounded corners=2.5pt, fill=red!15] (-7.45, -2.95) rectangle (3.05, 2.55);
+    \node[anchor=north west, font=\ttfamily\footnotesize\bfseries, text=red!65!black] at (-7.30, 2.48) {uvm\_test};
+    \node[vif] at (2.40, 2.25) {VIR IF};
+
+    % uvm_env box
+    \draw[draw=green!50!black, thick, rounded corners=2.5pt, fill=lime!12] (-7.10, -2.70) rectangle (2.75, 1.95);
+    \node[anchor=north west, font=\ttfamily\footnotesize\bfseries, text=green!40!black] at (-6.95, 1.88) {uvm\_env};
+    \node[vif] at (2.10, 1.65) {VIR IF};
+
+    % uvm_scoreboard with covergroup
+    \draw[draw=cyan!65!black, thick, rounded corners=2pt, fill=cyan!16] (-6.75, 0.48) rectangle (2.35, 1.32);
+    \node[font=\ttfamily\footnotesize\bfseries, text=bkblue] at (-1.55, 0.90) {uvm\_scoreboard};
+    \node[draw=cyan!70!black, thick, rounded corners=2pt, fill=cyan!28, minimum width=1.95cm, minimum height=0.48cm, font=\ttfamily\scriptsize\bfseries, text=bkblue] at (-5.55, 0.90) {covergroup};
+
+    % uvm_agent box (VIP container)
+    \draw[draw=bkblue!80, thick, rounded corners=2.5pt, fill=blue!7] (-6.75, -2.48) rectangle (2.35, 0.12);
+    \node[anchor=north west, font=\ttfamily\footnotesize\bfseries, text=bkblue] at (-6.60, 0.05) {uvm\_agent (Protocol VIP)};
+    \node[vif] at (1.70, -0.20) {VIR IF};
+
+    % uvm_monitor
+    \draw[draw=violet!75!black, thick, rounded corners=2pt, fill=violet!14] (-1.45, -1.22) rectangle (1.90, -0.45);
+    \node[font=\ttfamily\footnotesize\bfseries, text=violet!70!black] at (-0.32, -0.88) {uvm\_monitor};
+    \node[vif, anchor=north east] at (1.87, -0.48) {VIR IF};
+
+    % uvm_driver
+    \draw[draw=orange!80!black, thick, rounded corners=2pt, fill=orange!18] (-1.45, -2.30) rectangle (1.90, -1.50);
+    \node[font=\ttfamily\footnotesize\bfseries, text=orange!70!black] at (-0.32, -1.94) {uvm\_driver};
+    \node[vif, anchor=north east] at (1.87, -1.53) {VIR IF};
+
+    % uvm_sequencer + uvm_sequence
+    \draw[draw=red!75!black, thick, rounded corners=2pt, fill=red!68!black] (-5.85, -2.30) rectangle (-2.75, -1.50);
+    \node[font=\ttfamily\scriptsize\bfseries, text=white, align=center] at (-4.30, -1.90) {uvm\_sequencer};
+
+    \draw[draw=teal!80!black, thick, rounded corners=1.5pt, fill=teal!72!black] (-6.50, -1.58) rectangle (-4.30, -1.04);
+    \node[font=\ttfamily\scriptsize\bfseries, text=white, align=center] at (-5.40, -1.31) {uvm\_sequence};
+
+    % Connections inside env/agent
+    \draw[<->, very thick, black!85] (-2.75, -1.90) -- (-1.45, -1.90);
+    \draw[->, very thick, black!85] (0.20, -0.45) -- (0.20, 0.48);
+
+    % Physical Interface & DUT
+    \node[ifblk] (pif) at (4.35, -0.65) {};
+    \node[rotate=-90, font=\ttfamily\footnotesize\bfseries, text=orange!65!black] at (4.35, -0.65) {Interface};
+
+    \node[dutblk] (dut) at (6.65, -0.25) {DUT};
+
+    % Bus arrow between Interface & DUT
+    \draw[<->, ultra thick, draw=black!85, line width=2.5pt] (pif.east) -- (pif.east -| dut.west);
+\end{tikzpicture}
+\caption{Kiến trúc chuẩn của một môi trường kiểm chứng UVM tách biệt các kịch bản \texttt{uvm\_test}, khối tái sử dụng \texttt{uvm\_agent} (VIP) và biên phần cứng tĩnh \texttt{Interface}/\textbf{DUT}.}
+\label{fig:uvm_basic_arch}
+\end{figure}
+
+\subsection{UVM Environment Architecture and Core Components}
+\label{subsec:uvm_env_components}
+
+Thư viện UVM phân chia toàn bộ các lớp thành hai nhánh gốc rõ rệt: \texttt{uvm\_object} đại diện cho dữ liệu động tạm thời (gói tin, \textit{sequence}, cấu hình, mô hình thanh ghi) và \texttt{uvm\_component} tạo nên cây cấu trúc testbench tĩnh xuyên suốt mô phỏng:
+\textbf{\texttt{uvm\_test} và \texttt{uvm\_env}}: Lệnh \texttt{run\_test()} đọc tham số \texttt{+UVM\_TESTNAME} để khởi tạo \texttt{uvm\_test\_top}, nơi định nghĩa kịch bản kiểm thử và chứa \texttt{uvm\_env} dùng chung cho nhiều testcase khác nhau mà không sửa đổi kiến trúc nền.
+
+\textbf{\texttt{uvm\_agent} (\texttt{UVM\_ACTIVE} / \texttt{UVM\_PASSIVE})}: Đóng gói toàn bộ logic của một giao thức chuẩn. Ở chế độ \texttt{UVM\_ACTIVE} (cấp \textit{block}), \textit{agent} gồm đủ \textit{sequencer}, \textit{driver} và \textit{monitor}; khi tái sử dụng dọc lên cấp \textbf{SoC}, chỉ cần chuyển sang \texttt{UVM\_PASSIVE} (chỉ giữ \textit{monitor} quan sát thụ động).
+
+\textbf{\texttt{uvm\_sequence}, \texttt{uvm\_sequencer} và \texttt{uvm\_driver}}: Kịch bản tạo giao dịch (\texttt{uvm\_sequence\_item}) nằm trong \texttt{sequence}; \texttt{sequencer} phân phối từng giao dịch sang \texttt{driver} qua cơ chế bắt tay chuẩn \texttt{get\_next\_item()} / \texttt{item\_done()} để lái tín hiệu xuống chân \textbf{DUT} thông qua \texttt{vif}.
+
+\textbf{Passive \texttt{uvm\_monitor}}: Độc lập hoàn toàn với \texttt{driver}, chỉ lấy mẫu tín hiệu trên \texttt{vif}, tái dựng thành \textit{transaction} hoàn chỉnh và phát quảng bá lên các khối kiểm tra phía trên.
+
+\subsection{UVM Phase Lifecycle and Objection Synchronization}
+\label{subsec:uvm_phase_lifecycle}
+
+UVM quản lý chặt chẽ thứ tự thực thi trên mọi \texttt{uvm\_component} thông qua ba nhóm pha chuẩn (Hình~\ref{fig:uvm_phase_flow}): nhóm \textbf{Build Phases} chạy tại $t = 0$ (không tốn thời gian mô phỏng), nhóm \textbf{Run Phases} (\texttt{task} tiêu tốn thời gian để mô phỏng phần cứng), và nhóm \textbf{Clean-up Phases} chạy cuối bài để kiểm tra và tổng hợp kết quả.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    scale=0.90, transform shape,
+    >=Stealth,
+    pbox/.style={draw=black!85, thick, fill=white, minimum width=4.65cm, minimum height=0.52cm, align=center, font=\ttfamily\footnotesize\bfseries, text=black!90},
+    rbox/.style={draw=cyan!75!black, very thick, top color=cyan!10, bottom color=cyan!28, minimum width=4.65cm, minimum height=0.78cm, align=center, font=\ttfamily\footnotesize\bfseries, text=bkblue},
+    rtbox/.style={draw=orange!75!black, semithick, top color=orange!10, bottom color=orange!26, minimum width=3.75cm, minimum height=0.42cm, align=center, font=\ttfamily\scriptsize\bfseries, text=black!85},
+    flow/.style={->, very thick, draw=black!85}
+]
+    % Group backdrops on main spine
+    \draw[draw=olive!45!black, dashed, rounded corners=3pt, fill=olive!10] (-5.35, 0.72) rectangle (-0.05, 3.72);
+    \node[anchor=south west, font=\sffamily\scriptsize\bfseries, text=olive!55!black] at (-5.30, 3.73) {Build Phases (function, 0-time)};
+
+    \draw[draw=olive!45!black, dashed, rounded corners=3pt, fill=olive!10] (-5.35, -3.98) rectangle (-0.05, -0.98);
+    \node[anchor=north west, font=\sffamily\scriptsize\bfseries, text=olive!55!black] at (-5.30, -3.99) {Clean-up Phases (function, 0-time)};
+
+    % Time order arrow on far left
+    \draw[->, line width=1.8pt, black!85] (-6.15, 3.68) -- (-6.15, -3.92);
+    \node[rotate=-90, font=\sffamily\footnotesize\bfseries, text=black!85] at (-6.50, -0.12) {Time order};
+
+    % Build phases
+    \node[pbox] (p_bld) at (-2.70,  3.32) {build\_phase};
+    \node[pbox] (p_con) at (-2.70,  2.58) {connect\_phase};
+    \node[pbox] (p_eoe) at (-2.70,  1.84) {end\_of\_elaboration\_phase};
+    \node[pbox] (p_sos) at (-2.70,  1.10) {start\_of\_simulation\_phase};
+
+    % Run phase
+    \node[rbox] (p_run) at (-2.70, -0.14) {run\_phase\\[-2pt]{\sffamily\tiny\bfseries\color{cyan!55!black}(task -- time-consuming)}};
+
+    % Clean-up phases
+    \node[pbox] (p_ext) at (-2.70, -1.38) {extract\_phase};
+    \node[pbox] (p_chk) at (-2.70, -2.12) {check\_phase};
+    \node[pbox] (p_rep) at (-2.70, -2.86) {report\_phase};
+    \node[pbox] (p_fin) at (-2.70, -3.60) {final\_phase};
+
+    % Spine connectors
+    \draw[flow] (p_bld.south) -- (p_con.north);
+    \draw[flow] (p_con.south) -- (p_eoe.north);
+    \draw[flow] (p_eoe.south) -- (p_sos.north);
+    \draw[flow] (p_sos.south) -- (p_run.north);
+    \draw[flow] (p_run.south) -- (p_ext.north);
+    \draw[flow] (p_ext.south) -- (p_chk.north);
+    \draw[flow] (p_chk.south) -- (p_rep.north);
+    \draw[flow] (p_rep.south) -- (p_fin.north);
+
+    % 12 Run-Time sub-phases (parallel right column)
+    \node[rtbox] (rt1)  at (3.15,  3.18) {pre\_reset\_phase};
+    \node[rtbox] (rt2)  at (3.15,  2.60) {reset\_phase};
+    \node[rtbox] (rt3)  at (3.15,  2.02) {post\_reset\_phase};
+    \node[rtbox] (rt4)  at (3.15,  1.44) {pre\_configure\_phase};
+    \node[rtbox] (rt5)  at (3.15,  0.86) {configure\_phase};
+    \node[rtbox] (rt6)  at (3.15,  0.28) {post\_configure\_phase};
+    \node[rtbox] (rt7)  at (3.15, -0.30) {pre\_main\_phase};
+    \node[rtbox] (rt8)  at (3.15, -0.88) {main\_phase};
+    \node[rtbox] (rt9)  at (3.15, -1.46) {post\_main\_phase};
+    \node[rtbox] (rt10) at (3.15, -2.04) {pre\_shutdown\_phase};
+    \node[rtbox] (rt11) at (3.15, -2.62) {shutdown\_phase};
+    \node[rtbox] (rt12) at (3.15, -3.20) {post\_shutdown\_phase};
+
+    % Fork and Join arrows for Run-Time phases
+    \draw[flow] (-2.70, 0.48) -- (0.65, 0.48) -- (0.65, 3.62) -- (3.15, 3.62) -- (rt1.north);
+    \draw[flow] (rt12.south) -- (3.15, -3.65) -- (0.65, -3.65) -- (0.65, -0.82) -- (-2.70, -0.82);
+
+    % Right bracket for Run-Time phases
+    \draw[very thick, bkblue!85] (5.20, 3.38) -- (5.42, 3.38) -- (5.42, -3.40) -- (5.20, -3.40);
+    \draw[very thick, bkblue!85] (5.42, -0.01) -- (5.68, -0.01);
+    \node[anchor=west, align=left, font=\sffamily\footnotesize\bfseries, text=bkblue] at (5.72, -0.01) {Run-Time\\phases};
+\end{tikzpicture}
+\caption{Trình tự thực thi các pha UVM: 9 pha chuẩn dọc trục chính và 12 pha con \textit{Run-Time} chạy song song với \texttt{run\_phase}.}
+\label{fig:uvm_phase_flow}
+\end{figure}
+
+Quy tắc duyệt cây phân cấp là điểm then chốt đảm bảo môi trường không gặp lỗi tham chiếu \texttt{null}:
+\textbf{Top-Down (\texttt{build\_phase})}: Khối cha luôn dựng và cấu hình trước rồi mới cấp phát các khối con bên dưới.
+
+\textbf{Bottom-Up (\texttt{connect\_phase}, \texttt{extract}/\texttt{check}/\texttt{report\_phase})}: Đảm bảo mọi cổng bên trong các khối lá sẵn sàng trước khi cấp trên nối dây, và tổng hợp kết quả từ cấp thấp lên đỉnh \texttt{uvm\_test\_top}.
+
+\textbf{Đồng bộ thời gian chạy (\texttt{uvm\_objection})}: Trong \texttt{run\_phase} và các pha con tuần tự (\texttt{reset} $\rightarrow$ \texttt{configure} $\rightarrow$ \texttt{main} $\rightarrow$ \texttt{shutdown}), UVM duy trì mô phỏng chừng nào còn ít nhất một \textit{objection} đang dựng (\texttt{raise\_objection()}), và chỉ chuyển pha khi toàn bộ đã được hạ (\texttt{drop\_objection()}).
+
+\subsection{Factory, Configuration Database and Virtual Interface}
+\label{subsec:uvm_factory_cfg}
+
+\textbf{UVM Factory và Override}: Mọi thành phần và đối tượng cấu hình được cấp phát qua \texttt{type\_id::create()} thay vì gọi thẳng \texttt{new()}. Nhờ đó, testcase có thể dùng \textit{type override} hoặc \textit{instance override} để thay thế \textit{transaction}, \textit{driver} hoặc đối tượng cấu hình cho từng testcase mà không sửa mã nguồn nền của \texttt{env}.
+
+\textbf{\texttt{uvm\_config\_db}}: Đóng vai trò cơ sở dữ liệu cấu hình tập trung, truyền con trỏ \texttt{vif} từ \texttt{module testbench} tĩnh và chia sẻ đối tượng cấu hình dùng chung (\textit{single source of truth}) tới \textbf{VIP}, \textbf{RAL} và \texttt{scoreboard} qua cặp hàm \texttt{set()}/\texttt{get()}.
+
+\textbf{Virtual Interface (\texttt{vif}) trong UVM}: Để cầu nối giữa phần cứng tĩnh (\texttt{Interface}/\textbf{DUT} trên Hình~\ref{fig:uvm_basic_arch}) và các thành phần động (\texttt{uvm\_driver}, \texttt{uvm\_monitor}), \texttt{module testbench} đăng ký \textit{handle} \texttt{virtual interface} vào \texttt{uvm\_config\_db} trước khi gọi \texttt{run\_test()}. Trong \texttt{build\_phase()} hoặc \texttt{connect\_phase()}, các thành phần lá gọi \texttt{uvm\_config\_db::get()} để nhận đúng \texttt{vif}, giúp \texttt{uvm\_env} và \texttt{uvm\_agent} hoàn toàn độc lập với cây phân cấp RTL tĩnh.
+
+\subsection{TLM 1.0 Communication and Multi-Port Scoreboard}
+\label{subsec:uvm_tlm_scb}
+
+\textbf{Giao tiếp mức giao dịch TLM 1.0}: Thay thế dây nối \texttt{mailbox} thủ công bằng các cổng giao tiếp chuẩn hóa. Cổng \texttt{uvm\_analysis\_port} cho phép \textit{monitor} phát quảng bá không chặn kiểu 1-nhiều tới đồng thời \texttt{scoreboard}, \textit{predictor} và \textit{coverage}; trong khi \texttt{uvm\_tlm\_\allowbreak analysis\_fifo} thực hiện tách nhịp (\textit{rate decoupling}) giữa nguồn phát và bên tiêu thụ bất đồng bộ.
+
+\textbf{Multi-Port Scoreboard}: Với các thiết kế đa cổng (\textit{multi-port}), \texttt{scoreboard} kết hợp một \textit{reference model} (dự đoán gói kỳ vọng từ luồng vào) và bộ so khớp (\textit{comparator}) đối chiếu trực tiếp với gói thực tế từ \textbf{DUT}. Macro \texttt{`uvm\_analysis\_\allowbreak imp\_decl} phân tách nhiều ngõ thu, kết hợp hàng đợi \textit{FIFO} độc lập và kiểm tra rỗng tại \texttt{check\_phase()} nhằm phát hiện chính xác gói rơi, dư hoặc sai lệch byte.
+
+\subsection{Register Abstraction Layer (RAL) and Reporting}
+\label{subsec:uvm_ral_rep}
+
+\textbf{UVM RAL}: Tổ chức bản đồ thanh ghi theo phân cấp \texttt{uvm\_reg\_field} $\rightarrow$ \texttt{uvm\_reg} $\rightarrow$ \texttt{uvm\_reg\_block} và \texttt{uvm\_reg\_map}, đồng thời duy trì cơ sở dữ liệu giá trị bóng (\textit{desired}/\textit{mirrored value}). Đường \textbf{Frontdoor} đi qua bus thực thông qua \texttt{uvm\_reg\_adapter} (và \textit{User Frontdoor} đối với thanh ghi rộng hơn độ rộng bus); đường \textbf{Backdoor} truy cập trực tiếp đường dẫn HDL trong 0 thời gian mô phỏng để rút ngắn cấu hình.
+
+\textbf{Hệ thống Reporting}: Chuẩn hóa mức độ nghiêm trọng (\texttt{INFO}, \texttt{WARNING}, \texttt{ERROR}, \texttt{FATAL}) và độ chi tiết lọc \textit{log} (\texttt{+UVM\_VERBOSITY}). Cuối mô phỏng, \texttt{uvm\_report\_server} tổng hợp toàn bộ bộ đếm lỗi để đưa ra phán quyết tập trung (\texttt{PASSED}/\texttt{FAILED}); trong kịch bản tiêm lỗi, \texttt{uvm\_report\_catcher} cho phép hạ mức có chọn lọc các lỗi dự kiến.
+
+Tổng thể, các kiến thức nền tảng về môi trường kiểm chứng SystemVerilog và UVM trình bày trong chương này tạo thành khung lý thuyết chuẩn mực, đóng vai trò cơ sở để phân tích và thiết kế các kiến trúc kiểm chứng thực tế ở những chương tiếp theo.
